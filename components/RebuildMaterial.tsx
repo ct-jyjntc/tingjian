@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Dialog from "./Dialog";
 import { ScanLine, Upload, Check } from "lucide-react";
 import { api } from "@/lib/client";
 import { readPicture } from "@/lib/images";
@@ -80,7 +81,7 @@ export default function RebuildMaterial({
         <div>
           <strong>
             {issues.length
-              ? `${issues.length} 项需要核查`
+              ? `${issues.length} 项需要核对`
               : "识别结果不对？可以从原图重建"}
           </strong>
           <p>
@@ -118,78 +119,81 @@ export default function RebuildMaterial({
         />
       </div>
       {proposal && (
-        <div className="modal-backdrop">
-          <div className="panel modal wide">
-            <h2>
+        <Dialog
+          wide
+          onClose={() => setProposal(null)}
+          title={
+            <>
               <ScanLine size={20} />
               原图重建结果 · {proposal.items.length} 项
-            </h2>
-            <p className="muted">
-              {proposal.material.kind === "word-table"
-                ? "已识别为单词表，每个单词独立朗读。"
-                : "已按选择的单位整理。"}
-              保留重复项，确认前可对照图片。
-            </p>
-            <details>
-              <summary>查看原图</summary>
-              <img
-                src={proposal.image}
-                alt="重新识别的原图"
-                className="source-image"
-              />
-            </details>
-            <div className="proposal-words">
-              {proposal.items.map((v, i) => (
-                <span key={v.id}>
-                  {i + 1}. {v.spoken}
-                  {itemIssue(v) ? " ⚠" : ""}
-                </span>
-              ))}
-            </div>
-            {proposal.material.warnings.map((w) => (
-              <p className="notice" key={w}>
-                {w}
-              </p>
+            </>
+          }
+        >
+          <p className="muted">
+            {proposal.material.kind === "word-table"
+              ? "已识别为单词表，每个单词独立朗读。"
+              : "已按选择的单位整理。"}
+            保留重复项，确认前可对照图片。
+          </p>
+          <details>
+            <summary>查看原图</summary>
+            <img
+              src={proposal.image}
+              alt="重新识别的原图"
+              className="source-image"
+            />
+          </details>
+          <div className="proposal-words">
+            {proposal.items.map((v, i) => (
+              <span key={v.id}>
+                {i + 1}. {v.spoken}
+                {itemIssue(v) ? " ⚠" : ""}
+              </span>
             ))}
-            {proposal.snapshot !== JSON.stringify(items) && (
-              <p className="notice">
-                清单在识别期间发生变化，请重新上传识别，避免覆盖编辑。
-              </p>
-            )}
-            <p className="note">
-              将替换来自同一文件的旧识别项；若无法找到对应文件，则替换当前清单。旧清单可通过“撤销上次应用”恢复。
-            </p>
-            <button
-              className="primary"
-              disabled={proposal.snapshot !== JSON.stringify(items)}
-              onClick={async () => {
-                const old = items.filter((i) =>
-                  i.source.includes(proposal.filename),
-                );
-                const next = old.length
-                  ? [
-                      ...items.filter(
-                        (i) => !i.source.includes(proposal.filename),
-                      ),
-                      ...proposal.items,
-                    ]
-                  : proposal.items;
-                try {
-                  await onApply(next, [proposal.material]);
-                } catch (e) {
-                  notify(String(e));
-                  return;
-                }
-                setProposal(null);
-                notify("原图已重新识别，清单已按独立听写项更新");
-              }}
-            >
-              <Check size={16} />
-              确认使用新清单
-            </button>
-            <button onClick={() => setProposal(null)}>取消</button>
           </div>
-        </div>
+          {proposal.material.warnings.map((w) => (
+            <p className="notice" key={w}>
+              {w}
+            </p>
+          ))}
+          {proposal.snapshot !== JSON.stringify(items) && (
+            <p className="notice">
+              清单在识别期间发生变化，请重新上传识别，避免覆盖编辑。
+            </p>
+          )}
+          <p className="note">
+            将替换来自同一文件的旧识别项；若无法找到对应文件，则替换当前清单。旧清单可通过“撤销上次应用”恢复。
+          </p>
+          <button
+            className="primary"
+            disabled={proposal.snapshot !== JSON.stringify(items)}
+            onClick={async () => {
+              const old = items.filter((i) =>
+                i.source.includes(proposal.filename),
+              );
+              const next = old.length
+                ? [
+                    ...items.filter(
+                      (i) => !i.source.includes(proposal.filename),
+                    ),
+                    ...proposal.items,
+                  ]
+                : proposal.items;
+              try {
+                await onApply(next, [proposal.material]);
+              } catch (e) {
+                notify(String(e));
+                return;
+              }
+              setProposal(null);
+              notify("原图已重新识别，清单已按独立听写项更新");
+            }}
+          >
+            <Check size={16} />
+            确认使用新清单
+          </button>
+          <button onClick={() => setProposal(null)}>取消</button>
+        </Dialog>
       )}
     </>
   );

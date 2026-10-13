@@ -2,7 +2,7 @@
   --bg: #f8f7f4;
   --paper: #fffefd;
   --ink: #343348;
-  --muted: #858090;
+  --muted: #6d6879;
   --accent: #535bb7;
   --accent-dark: #434b9e;
   --line: #e8e5e9;
@@ -1119,8 +1119,27 @@ details ol {
   background: #f7f4e8;
   padding: 12px 16px;
   border-radius: 8px;
-  font-size: 12px;
-  color: #8f8155;
+  font-size: 13px;
+  color: #6b5f37;
+}
+.notice button {
+  margin-left: 8px;
+  padding: 4px 12px;
+}
+.access-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+  border-left: 4px solid var(--accent);
+}
+.access-card p {
+  margin: 4px 0 0;
+}
+.nav-mobile-only {
+  display: none !important;
 }
 .error {
   color: #a45d4c;
@@ -2265,4 +2284,21 @@ details ol {
 }
 .column-material > button {
   font-size: 12px;
+}
+@media (max-width: 560px) {
+  /* 窄屏没有侧栏底部，把“设置”放进底部导航；长按钮允许换行，避免溢出。 */
+  .sidebar nav button.nav-mobile-only {
+    display: flex !important;
+  }
+  .sidebar nav button {
+    padding: 7px 12px;
+  }
+  button {
+    white-space: normal;
+    text-align: center;
+  }
+  .access-card > button {
+    width: 100%;
+    justify-content: center;
+  }
 }

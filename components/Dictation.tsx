@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Dialog from "./Dialog";
 import {
   Volume2,
   Pause,
@@ -431,14 +432,26 @@ export default function Dictation({
       <div className="session-top">
         <span className="eyebrow">
           专注听写 · {s.settings.mode} ·{" "}
-          {s.settings.ttsBackend === "mlx-audio" ? "本地语音" : "Edge 在线语音"}
+          {s.settings.ttsBackend === "mlx-audio"
+            ? "本地语音"
+            : s.settings.ttsBackend === "tencent"
+              ? "腾讯云语音"
+              : "Edge 在线语音"}
         </span>
         <button onClick={() => action("end")}>
           <Square size={15} />
           结束听写
         </button>
       </div>
-      <div className="progress">
+      <div
+        className="progress"
+        role="progressbar"
+        aria-label="听写进度"
+        aria-valuemin={0}
+        aria-valuemax={s.items.length}
+        aria-valuenow={s.index}
+        aria-valuetext={`已完成 ${s.index} / ${s.items.length} 项`}
+      >
         <i style={{ width: `${(s.index / s.items.length) * 100}%` }} />
       </div>
       <p className="muted">
@@ -577,36 +590,42 @@ export default function Dictation({
         开启后会将短录音发送给语音识别服务，再由助手理解并选择操作。朗读时可说“暂停”打断；嘈杂环境建议使用耳机。
       </p>
       {s.phase === "confirming" && (
-        <div className="modal-backdrop">
-          <div className="panel modal">
-            <h2>结束这次听写？</h2>
-            <p>已确认完成 {s.index} 项。当前进度会保留。</p>
-            <button
-              className="primary"
-              onClick={() =>
-                update({
-                  ...state.current,
-                  phase: "completed",
-                  confirmedCount: state.current.index,
-                  ended: Date.now(),
-                })
-              }
-            >
-              确认结束
-            </button>
-            <button
-              onClick={() =>
-                update({
-                  ...state.current,
-                  phase: "paused",
-                  round: state.current.round + 1,
-                })
-              }
-            >
-              继续听写
-            </button>
-          </div>
-        </div>
+        <Dialog
+          title="结束这次听写？"
+          onClose={() =>
+            update({
+              ...state.current,
+              phase: "paused",
+              round: state.current.round + 1,
+            })
+          }
+        >
+          <p>已完成 {s.index} 项。当前进度会保留。</p>
+          <button
+            className="primary"
+            onClick={() =>
+              update({
+                ...state.current,
+                phase: "completed",
+                confirmedCount: state.current.index,
+                ended: Date.now(),
+              })
+            }
+          >
+            确认结束
+          </button>
+          <button
+            onClick={() =>
+              update({
+                ...state.current,
+                phase: "paused",
+                round: state.current.round + 1,
+              })
+            }
+          >
+            继续听写
+          </button>
+        </Dialog>
       )}
     </section>
   );

@@ -114,7 +114,7 @@ export default function SessionConversation({
             {turn.explanation ? (
               <div className="explanation-card">
                 <span className="explanation-origin">
-                  AI 学习讲解 · 请对照课本核查
+                  AI 学习讲解 · 请对照课本核对
                 </span>
                 <h3>{turn.explanation.title}</h3>
                 <p>{turn.explanation.summary}</p>

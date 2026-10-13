@@ -9,12 +9,17 @@ export default function Settings({
   onChange,
   onStart,
   count,
+  reviewing = false,
+  onCancelReview,
   notify,
 }: {
   value: Config;
   onChange: (v: Config) => void;
   onStart: () => void;
   count: number;
+  /** 本次是错词复习：清单来自错词本，不改动正在编辑的清单。 */
+  reviewing?: boolean;
+  onCancelReview?: () => void;
   notify: (s: string) => void;
 }) {
   function set<K extends keyof Config>(key: K, v: Config[K]) {
@@ -45,8 +50,6 @@ export default function Settings({
                 "原文听写",
                 "中文释义提示，书写英文",
                 "英文提示，书写中文含义",
-                "句子听写",
-                "错词复习",
               ].map((v) => (
                 <option key={v}>{v}</option>
               ))}
@@ -81,13 +84,16 @@ export default function Settings({
               }}
             >
               <option value="edge-tts">Edge 在线语音 · 需要联网</option>
+              <option value="tencent">腾讯云语音合成 · 需要联网</option>
               <option value="mlx-audio">本地 Qwen3-TTS · 需要启动服务</option>
             </select>
           </label>
           <p className="note">
             {backend === "edge-tts"
               ? "朗读文字会发送给 Edge 在线服务。该服务为非官方封装，不保证长期可用；失败会停留当前项。"
-              : "使用电脑上的 MLX-Audio 服务生成声音。"}
+              : backend === "tencent"
+                ? "朗读文字会发送给腾讯云语音合成，需要服务器配置腾讯云凭据并开通服务。"
+                : "使用电脑上的 MLX-Audio 服务生成声音。"}
           </p>
           <div className="two-col">
             <label>
@@ -161,7 +167,6 @@ export default function Settings({
           {(
             [
               ["showAnswer", "默认显示答案（会记录提示使用）"],
-              ["voiceControl", "使用语音对话（开始后主动开启麦克风）"],
               ["allowHints", "允许查看答案和解释"],
             ] as const
           ).map(([key, label]) => (
@@ -177,7 +182,17 @@ export default function Settings({
         </div>
       </section>
       <aside className="panel start-panel">
-        <span className="eyebrow">这一次，专心听写</span>
+        {reviewing && (
+          <div className="notice" role="status">
+            本次是错词复习，共 {count} 项，不会改动你正在编辑的清单。
+            {onCancelReview && (
+              <button onClick={onCancelReview}>取消复习</button>
+            )}
+          </div>
+        )}
+        <span className="eyebrow">
+          {reviewing ? "错词复习" : "这一次，专心听写"}
+        </span>
         <h1>
           {count}
           <small>项内容</small>
@@ -188,7 +203,11 @@ export default function Settings({
           其余的，交给你的节奏。
         </p>
         <div className="note">
-          {backend === "edge-tts" ? "Edge 在线语音朗读" : "本地 Qwen3-TTS 朗读"}
+          {backend === "edge-tts"
+            ? "Edge 在线语音朗读"
+            : backend === "tencent"
+              ? "腾讯云语音朗读"
+              : "本地 Qwen3-TTS 朗读"}
           <br />
           进度自动保存在当前浏览器
           <br />

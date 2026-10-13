@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import LearningAgent from "./LearningAgent";
 import RebuildMaterial from "./RebuildMaterial";
+import Dialog from "./Dialog";
 import {
   itemIssue,
   splitExistingItems,
@@ -45,6 +46,17 @@ export default function ContentEditor({
   const [drag, setDrag] = useState<number | null>(null),
     [bulk, setBulk] = useState(""),
     [splitProposal, setSplitProposal] = useState<Item[] | null>(null);
+  const blocked = (() => {
+    if (!items.length) return "清单还是空的，先添加或识别内容";
+    const index = items.findIndex(
+      (v) => !v.spoken.trim() || !v.answer.trim() || itemIssue(v),
+    );
+    if (index < 0) return "";
+    const item = items[index];
+    return !item.spoken.trim() || !item.answer.trim()
+      ? `第 ${index + 1} 项缺少朗读内容或标准答案`
+      : `第 ${index + 1} 项需要核对：${itemIssue(item)}`;
+  })();
   const duplicates = items.filter(
     (v, i) => items.findIndex((a) => a.answer.trim() === v.answer.trim()) < i,
   );
@@ -323,9 +335,15 @@ export default function ContentEditor({
                   </button>
                   <button
                     aria-label={`删除第 ${i + 1} 项`}
-                    onClick={() =>
-                      setItems(items.filter((v) => v.id !== item.id))
-                    }
+                    onClick={async () => {
+                      try {
+                        // 走快照，删错了可以用“撤销上次应用”恢复。
+                        await onApply(items.filter((v) => v.id !== item.id));
+                        notify(`已删除第 ${i + 1} 项，可点“撤销上次应用”恢复`);
+                      } catch (e) {
+                        notify(String(e));
+                      }
+                    }}
                   >
                     <Trash2 size={17} />
                   </button>
@@ -359,14 +377,15 @@ export default function ContentEditor({
           </details>
           <div className="footer-actions">
             <button onClick={stopPreview}>停止试听</button>
+            {blocked && (
+              <span className="muted" id="content-blocked" role="status">
+                {blocked}
+              </span>
+            )}
             <button
               className="primary"
-              disabled={
-                !items.length ||
-                items.some(
-                  (v) => !v.spoken.trim() || !v.answer.trim() || itemIssue(v),
-                )
-              }
+              disabled={Boolean(blocked)}
+              aria-describedby={blocked ? "content-blocked" : undefined}
               onClick={onNext}
             >
               确认内容，设置听写
@@ -376,37 +395,37 @@ export default function ContentEditor({
         </div>
       </section>
       {splitProposal && (
-        <div className="modal-backdrop">
-          <div className="panel modal wide">
-            <h2>确认拆分结果 · {splitProposal.length} 项</h2>
-            <p>
-              只拆分现有文字，不修复 OCR
-              中的错字。乱码项仍需重新识别或人工核查。
-            </p>
-            <div className="proposal-words">
-              {splitProposal.map((v, i) => (
-                <span key={v.id}>
-                  {i + 1}. {v.spoken}
-                  {itemIssue(v) ? " ⚠" : ""}
-                </span>
-              ))}
-            </div>
-            <button
-              className="primary"
-              onClick={async () => {
-                try {
-                  await onApply(splitProposal);
-                  setSplitProposal(null);
-                } catch (e) {
-                  notify(String(e));
-                }
-              }}
-            >
-              确认拆分
-            </button>
-            <button onClick={() => setSplitProposal(null)}>取消</button>
+        <Dialog
+          wide
+          onClose={() => setSplitProposal(null)}
+          title={<>确认拆分结果 · {splitProposal.length} 项</>}
+        >
+          <p>
+            只拆分现有文字，不修复 OCR 中的错字。乱码项仍需重新识别或人工核对。
+          </p>
+          <div className="proposal-words">
+            {splitProposal.map((v, i) => (
+              <span key={v.id}>
+                {i + 1}. {v.spoken}
+                {itemIssue(v) ? " ⚠" : ""}
+              </span>
+            ))}
           </div>
-        </div>
+          <button
+            className="primary"
+            onClick={async () => {
+              try {
+                await onApply(splitProposal);
+                setSplitProposal(null);
+              } catch (e) {
+                notify(String(e));
+              }
+            }}
+          >
+            确认拆分
+          </button>
+          <button onClick={() => setSplitProposal(null)}>取消</button>
+        </Dialog>
       )}
     </div>
   );

@@ -16,12 +16,13 @@ export type Grading = {
 export default function Completion({
   session: s,
   onReview,
-  onWrong,
+  onSaveWrong,
   notify,
 }: {
   session: Session;
   onReview: (items: Item[]) => void;
-  onWrong: (items: Item[]) => void;
+  /** Like the mini program: checked items leave the book, confirmed wrong ones join it. */
+  onSaveWrong: (checked: Item[], wrong: Item[]) => void;
   notify: (s: string) => void;
 }) {
   const [photo, setPhoto] = useState(""),
@@ -29,7 +30,7 @@ export default function Completion({
       s.items.map(() => ({
         recognized: "",
         status: "待确认",
-        reason: "尚未批改",
+        reason: "尚未核对",
         confirmed: false,
       })),
     ),
@@ -72,6 +73,7 @@ export default function Completion({
     }
   }
   async function evaluate() {
+    const before = results;
     setBusy(true);
     try {
       const d = await api("grade", {
@@ -90,7 +92,7 @@ export default function Completion({
           return {
             recognized: "",
             status: "待确认",
-            reason: "模型结果缺失或对齐重复，请人工核查",
+            reason: "模型结果缺失或对齐重复，请人工核对",
             confirmed: false,
           };
         const a = matches[0];
@@ -105,8 +107,23 @@ export default function Completion({
           confirmed: false,
         };
       });
-      setResults(next);
-      notify(d.warning || "批改建议已生成。请逐项核查后勾选确认。");
+      // 已核对的项和请求期间手动改过的项保持不变，只更新其余项。
+      let kept = 0;
+      setResults((current) =>
+        current.map((r, i) => {
+          if (r.confirmed || r !== before[i]) {
+            kept++;
+            return r;
+          }
+          return next[i];
+        }),
+      );
+      notify(
+        d.warning ||
+          (kept
+            ? `批改建议已生成，已核对或手动修改的 ${kept} 项保持不变。请逐项核对后勾选。`
+            : "批改建议已生成。请逐项核对后勾选确认。"),
+      );
     } catch (e) {
       notify(String(e));
     } finally {
@@ -120,6 +137,10 @@ export default function Completion({
       (v) => v.confirmed && ["正确", "错误", "漏写"].includes(v.status),
     ),
     correct = confirmed.filter((v) => v.status === "正确").length;
+  const wrongItems = s.items.filter(
+    (_, i) =>
+      results[i]?.confirmed && ["错误", "漏写"].includes(results[i].status),
+  );
   const finished =
     s.ended &&
     s.index === s.items.length - 1 &&
@@ -139,7 +160,7 @@ export default function Completion({
         <div className="stats">
           <div>
             <strong>{s.confirmedCount ?? finished}</strong>
-            <span>已确认完成</span>
+            <span>已完成</span>
           </div>
           <div>
             <strong>
@@ -167,6 +188,13 @@ export default function Completion({
           >
             复习标记项
           </button>
+          <button
+            disabled={!wrongItems.length}
+            onClick={() => onReview(wrongItems)}
+          >
+            <BookOpen size={17} />
+            再练错词{wrongItems.length ? ` ${wrongItems.length} 项` : ""}
+          </button>
         </div>
       </section>
       <section className="panel">
@@ -174,12 +202,12 @@ export default function Completion({
           <h2>核对这次的答案</h2>
           <span className="badge">
             {confirmed.length
-              ? `${Math.round((correct / confirmed.length) * 100)}% · 已确认 ${confirmed.length} 项`
+              ? `${Math.round((correct / confirmed.length) * 100)}% · 已核对 ${confirmed.length} 项`
               : "尚未产生正确率"}
           </span>
         </div>
         <p className="note">
-          正确率只统计已人工确认的正确、错误和漏写项；待确认、无法辨认不计入分母。完成数量不代表正确数量。
+          正确率只统计已核对的正确、错误和漏写项；待核对、无法辨认不计入分母。完成数量不代表正确数量。
         </p>
         <div className="toolbar">
           <button onClick={() => cam.current?.click()}>
@@ -216,7 +244,10 @@ export default function Completion({
           hidden
           type="file"
           accept="image/*"
-          onChange={(e) => void upload(e.target.files?.[0])}
+          onChange={(e) => {
+            void upload(e.target.files?.[0]);
+            e.target.value = "";
+          }}
         />
         <input
           ref={cam}
@@ -224,12 +255,15 @@ export default function Completion({
           type="file"
           accept="image/*"
           capture="environment"
-          onChange={(e) => void upload(e.target.files?.[0])}
+          onChange={(e) => {
+            void upload(e.target.files?.[0]);
+            e.target.value = "";
+          }}
         />
         {photo && (
           <details open>
             <summary>手写答案原图（仅当前页面保留）</summary>
-            <img className="grading-image" src={photo} alt="待核查的手写答案" />
+            <img className="grading-image" src={photo} alt="待核对的手写答案" />
             <button onClick={() => setPhoto("")}>清除答案图片</button>
           </details>
         )}
@@ -273,7 +307,9 @@ export default function Completion({
                   }
                 >
                   {["正确", "错误", "漏写", "无法辨认", "待确认"].map((a) => (
-                    <option key={a}>{a}</option>
+                    <option key={a} value={a}>
+                      {a === "待确认" ? "待核对" : a}
+                    </option>
                   ))}
                 </select>
                 <button
@@ -300,32 +336,32 @@ export default function Completion({
                   checked={results[i]?.confirmed || false}
                   onChange={(e) => change(i, { confirmed: e.target.checked })}
                 />
-                已核查
+                已核对
               </label>
               <p className="note grading-reason">{results[i]?.reason}</p>
             </article>
           ))}
         </div>
+        <p className="note">
+          保存后：本次已核对的词先移出错词本，再把核对为错误或漏写的词加入；写对的词会自动出本。
+        </p>
         <button
           className="primary"
-          disabled={
-            !results.some(
-              (v) => v.confirmed && ["错误", "漏写"].includes(v.status),
-            )
-          }
+          disabled={!results.some((v) => v.confirmed)}
           onClick={() => {
-            onWrong(
-              s.items.filter(
-                (_, i) =>
-                  results[i].confirmed &&
-                  ["错误", "漏写"].includes(results[i].status),
-              ),
+            onSaveWrong(
+              s.items.filter((_, i) => results[i]?.confirmed),
+              wrongItems,
             );
-            notify("已将确认的错词加入错词本");
+            notify(
+              wrongItems.length
+                ? `已保存核对结果：${wrongItems.length} 项留在错词本`
+                : "已保存核对结果：本次核对的词都已移出错词本",
+            );
           }}
         >
           <BookOpen size={18} />
-          将确认错词加入错词本
+          保存核对结果到错词本
         </button>
       </section>
     </>

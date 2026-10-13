@@ -59,6 +59,24 @@ export default function ImageEditor({
     currentPictures.current = next;
     setPictures(next);
   }
+  function resizeRegion(
+    pictureId: string,
+    regionId: string,
+    move: (point: Point) => Point,
+  ) {
+    commit(
+      currentPictures.current.map((v) =>
+        v.id === pictureId
+          ? {
+              ...v,
+              regions: v.regions.map((a) =>
+                a.id === regionId ? { ...a, points: a.points.map(move) } : a,
+              ),
+            }
+          : v,
+      ),
+    );
+  }
   async function upload(files: File[]) {
     try {
       const next = await Promise.all(files.map(readPicture));
@@ -263,7 +281,7 @@ export default function ImageEditor({
           </select>
         </label>
         <p className="note">
-          词表需要列位置，推荐腾讯版面识别。识别文本会保留以便核查。
+          词表需要列位置，推荐腾讯版面识别。识别文本会保留以便核对。
         </p>
         <div className="toolbar">
           <button onClick={() => input.current?.click()}>
@@ -300,7 +318,10 @@ export default function ImageEditor({
           type="file"
           accept="image/*"
           multiple
-          onChange={(e) => void upload(Array.from(e.target.files || []))}
+          onChange={(e) => {
+            void upload(Array.from(e.target.files || []));
+            e.target.value = "";
+          }}
         />
         <input
           hidden
@@ -308,7 +329,10 @@ export default function ImageEditor({
           type="file"
           accept="image/*"
           capture="environment"
-          onChange={(e) => void upload(Array.from(e.target.files || []))}
+          onChange={(e) => {
+            void upload(Array.from(e.target.files || []));
+            e.target.value = "";
+          }}
         />
         <div className="thumbnails">
           {pictures.map((pic, i) => (
@@ -471,71 +495,31 @@ export default function ImageEditor({
             <span>选区 {i + 1}</span>
             <label>
               宽{" "}
-              <input
-                type="number"
-                value={Math.round(bounds(r.points).width)}
-                onChange={(e) => {
-                  const b = bounds(r.points),
-                    width = Math.max(
-                      10,
-                      Math.min(+e.target.value, p.width - b.x),
-                    );
-                  commit(
-                    pictures.map((v) =>
-                      v.id === p.id
-                        ? {
-                            ...v,
-                            regions: v.regions.map((a) =>
-                              a.id === r.id
-                                ? {
-                                    ...a,
-                                    points: a.points.map((q) => ({
-                                      ...q,
-                                      x: b.x + ((q.x - b.x) * width) / b.width,
-                                    })),
-                                  }
-                                : a,
-                            ),
-                          }
-                        : v,
-                    ),
-                  );
+              <SizeInput
+                label={`选区 ${i + 1} 宽度`}
+                value={bounds(r.points).width}
+                max={p.width - bounds(r.points).x}
+                onCommit={(width) => {
+                  const b = bounds(r.points);
+                  resizeRegion(p.id, r.id, (q) => ({
+                    ...q,
+                    x: b.x + ((q.x - b.x) * width) / b.width,
+                  }));
                 }}
               />
             </label>
             <label>
               高{" "}
-              <input
-                aria-label={`选区 ${i + 1} 高度`}
-                type="number"
-                value={Math.round(bounds(r.points).height)}
-                onChange={(e) => {
-                  const b = bounds(r.points),
-                    height = Math.max(
-                      10,
-                      Math.min(+e.target.value, p.height - b.y),
-                    );
-                  commit(
-                    pictures.map((v) =>
-                      v.id === p.id
-                        ? {
-                            ...v,
-                            regions: v.regions.map((a) =>
-                              a.id === r.id
-                                ? {
-                                    ...a,
-                                    points: a.points.map((q) => ({
-                                      ...q,
-                                      y:
-                                        b.y + ((q.y - b.y) * height) / b.height,
-                                    })),
-                                  }
-                                : a,
-                            ),
-                          }
-                        : v,
-                    ),
-                  );
+              <SizeInput
+                label={`选区 ${i + 1} 高度`}
+                value={bounds(r.points).height}
+                max={p.height - bounds(r.points).y}
+                onCommit={(height) => {
+                  const b = bounds(r.points);
+                  resizeRegion(p.id, r.id, (q) => ({
+                    ...q,
+                    y: b.y + ((q.y - b.y) * height) / b.height,
+                  }));
                 }}
               />
             </label>
@@ -585,5 +569,46 @@ export default function ImageEditor({
         )}
       </section>
     </div>
+  );
+}
+
+/** Edits a selection size as text and commits once (blur or Enter), so typing
+ * "120" makes one undo step and isn't clamped to 10 after the first digit. */
+function SizeInput({
+  label,
+  value,
+  max,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  onCommit: (value: number) => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  function done() {
+    if (text === null) return;
+    const next = Number(text);
+    setText(null);
+    if (!Number.isFinite(next) || next <= 0) return;
+    const clamped = Math.max(10, Math.min(next, max));
+    if (Math.round(clamped) !== Math.round(value)) onCommit(clamped);
+  }
+  return (
+    <input
+      aria-label={label}
+      type="number"
+      min={10}
+      max={Math.round(max)}
+      value={text ?? String(Math.round(value))}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={done}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          done();
+        } else if (e.key === "Escape") setText(null);
+      }}
+    />
   );
 }

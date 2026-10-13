@@ -14,12 +14,13 @@ import {
 } from "lucide-react";
 import StudyHome from "@/components/StudyHome";
 import AISettings from "@/components/AISettings";
-import { speechVoices } from "@/lib/voices";
+import { speechVoices, ttsBackends, type TtsBackend } from "@/lib/voices";
 import ImageEditor from "@/components/ImageEditor";
 import ContentEditor, { Raw } from "@/components/ContentEditor";
 import Settings from "@/components/Settings";
 import Dictation from "@/components/Dictation";
 import Completion from "@/components/Completion";
+import Dialog from "@/components/Dialog";
 import {
   Item,
   Picture,
@@ -29,7 +30,14 @@ import {
   newItem,
 } from "@/lib/types";
 import { clear, get, put, deleteHistory } from "@/lib/store";
-import { api, setAccess, stopPreview } from "@/lib/client";
+import {
+  AUTH_REQUIRED_EVENT,
+  api,
+  rememberedAccess,
+  setAccess,
+  stopPreview,
+  storedAccess,
+} from "@/lib/client";
 import { mergePictures, readPicture } from "@/lib/images";
 import { replaceRecognition } from "@/lib/draft";
 import { shuffle } from "@/lib/machine";
@@ -44,6 +52,17 @@ type Page =
   | "history"
   | "wrong"
   | "services";
+const dictationModes = [
+  "原文听写",
+  "中文释义提示，书写英文",
+  "英文提示，书写中文含义",
+];
+/** 旧版本保存过“句子听写”“错词复习”，它们没有实际差异，读回时归为原文听写。 */
+function normalizeSettings(value: Config): Config {
+  return dictationModes.includes(value.mode)
+    ? value
+    : { ...value, mode: dictationModes[0] };
+}
 type Health = Record<
   string,
   {
@@ -77,6 +96,18 @@ export default function App() {
     [draftBackup, setDraftBackup] = useState<{
       items: Item[];
       raw: Raw[];
+    } | null>(null),
+    // 复习清单单独存放，不动正在编辑的草稿；开始听写后清空。
+    [reviewItems, setReviewItems] = useState<Item[] | null>(null),
+    // 从听写记录打开的已完成会话，只用于查看，不替换进行中的会话。
+    [viewing, setViewing] = useState<Session | null>(null),
+    [authNeeded, setAuthNeeded] = useState(""),
+    [rememberToken, setRememberToken] = useState(false),
+    [readFailures, setReadFailures] = useState<string[]>([]),
+    [explaining, setExplaining] = useState<string[]>([]),
+    [removedWrong, setRemovedWrong] = useState<{
+      item: Item;
+      index: number;
     } | null>(null);
   const itemsRef = useRef(items),
     rawRef = useRef(raw);
@@ -87,6 +118,9 @@ export default function App() {
     toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
     latest = useRef<Session | null>(null);
   const storageFailed = useRef(false);
+  // Keys whose saved value could not be read; never overwrite them this visit.
+  const unreadable = useRef(new Set<string>());
+  const tokenInput = useRef<HTMLInputElement>(null);
   const notify = useCallback((text: string) => {
     setToast(text.replace(/^Error: /, ""));
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -101,81 +135,108 @@ export default function App() {
   const checkHealth = useCallback(
     () =>
       api("health")
-        .then(setHealth)
+        .then((h) => {
+          setHealth(h);
+          setAuthNeeded("");
+        })
         .catch((e) => notify(String(e))),
     [notify],
   );
   useEffect(() => {
-    setAccess(sessionStorage.getItem("access") || "");
-    setToken(sessionStorage.getItem("access") || "");
+    function required(event: Event) {
+      const detail = (event as CustomEvent<{ message?: string }>).detail;
+      setAuthNeeded(detail?.message || "请输入应用访问口令");
+    }
+    window.addEventListener(AUTH_REQUIRED_EVENT, required);
+    return () => window.removeEventListener(AUTH_REQUIRED_EVENT, required);
+  }, []);
+  useEffect(() => {
+    const saved = storedAccess();
+    setAccess(saved);
+    setToken(saved);
+    setRememberToken(rememberedAccess());
     void checkHealth();
+    // 每个 key 单独读：某一项读不到时，只把它标记为不可写，其他照常恢复。
+    const read = <T,>(key: string) =>
+      get<T>(key).then(
+        (value) => value,
+        () => {
+          unreadable.current.add(key);
+          return undefined;
+        },
+      );
     void Promise.all([
-      get<{ items: Item[]; raw: Raw[]; settings: Config }>("draft"),
-      get<Session>("session"),
-      get<Session[]>("history"),
-      get<Item[]>("wrong"),
-      get<Picture[]>("pictures"),
-      get<{ items: Item[]; raw: Raw[] }>("draft-backup"),
+      read<{ items: Item[]; raw: Raw[]; settings: Config }>("draft"),
+      read<Session>("session"),
+      read<Session[]>("history"),
+      read<Item[]>("wrong"),
+      read<Picture[]>("pictures"),
+      read<{ items: Item[]; raw: Raw[] }>("draft-backup"),
       api("ai-settings-revision").catch(() => null),
-    ])
-      .then(([draft, s, h, w, p, backup, serverDefaults]) => {
-        if (backup) setDraftBackup(backup);
-        if (draft) {
-          setItems(draft.items);
-          setRaw(draft.raw);
-          setSettings({ ...defaults, ...draft.settings });
-        } else if (serverDefaults) {
-          const backend =
-            serverDefaults.ttsBackend === "mlx-audio"
-              ? "mlx-audio"
-              : "edge-tts";
-          setSettings({
-            ...defaults,
-            ttsBackend: backend,
-            voice: speechVoices[backend][0].id,
-          });
-        }
-        if (s) {
-          const restored = {
-            ...s,
-            phase:
-              s.phase === "completed"
-                ? ("completed" as const)
-                : ("paused" as const),
-            round: s.round + 1,
-          };
-          setSession(restored);
-          latest.current = restored;
-        }
-        if (h) setHistory(h);
-        if (w) setWrong(w);
-        if (p) {
-          setPictures(p);
-          setSaveImages(true);
-        }
-        setLoaded(true);
-      })
-      .catch(() => {
-        storageError();
-        setLoaded(true);
-      });
+    ]).then(([draft, s, h, w, p, backup, serverDefaults]) => {
+      if (backup) setDraftBackup(backup);
+      if (draft) {
+        setItems(draft.items);
+        setRaw(draft.raw);
+        setSettings(normalizeSettings({ ...defaults, ...draft.settings }));
+      } else if (serverDefaults) {
+        const backend: TtsBackend = ttsBackends.includes(
+          serverDefaults.ttsBackend,
+        )
+          ? serverDefaults.ttsBackend
+          : "edge-tts";
+        setSettings({
+          ...defaults,
+          ttsBackend: backend,
+          voice: speechVoices[backend][0].id,
+        });
+      }
+      if (s) {
+        const restored = {
+          ...s,
+          phase:
+            s.phase === "completed"
+              ? ("completed" as const)
+              : ("paused" as const),
+          round: s.round + 1,
+        };
+        setSession(restored);
+        latest.current = restored;
+      }
+      if (h) setHistory(h);
+      if (w) setWrong(w);
+      if (p) {
+        setPictures(p);
+        setSaveImages(true);
+      }
+      if (unreadable.current.size) {
+        storageFailed.current = true;
+        setReadFailures([...unreadable.current]);
+      }
+      setLoaded(true);
+    });
     return () => stopPreview();
-  }, [checkHealth, storageError]);
+  }, [checkHealth]);
+  const writable = useCallback(
+    (key: string) => loaded && !unreadable.current.has(key),
+    [loaded],
+  );
   useEffect(() => {
-    if (loaded) void put("draft", { items, raw, settings }).catch(storageError);
-  }, [items, raw, settings, loaded, storageError]);
+    if (writable("draft"))
+      void put("draft", { items, raw, settings }).catch(storageError);
+  }, [items, raw, settings, writable, storageError]);
   useEffect(() => {
-    if (loaded) void put("wrong", wrong).catch(storageError);
-  }, [wrong, loaded, storageError]);
+    if (writable("wrong")) void put("wrong", wrong).catch(storageError);
+  }, [wrong, writable, storageError]);
   useEffect(() => {
-    if (loaded) void put("history", history).catch(storageError);
-  }, [history, loaded, storageError]);
+    if (writable("history")) void put("history", history).catch(storageError);
+  }, [history, writable, storageError]);
   useEffect(() => {
-    if (loaded)
+    if (writable("pictures"))
       void put("pictures", saveImages ? pictures : undefined).catch(
         storageError,
       );
-  }, [pictures, saveImages, loaded, storageError]);
+  }, [pictures, saveImages, writable, storageError]);
   function go(next: Page) {
     if (
       page === "services" &&
@@ -185,11 +246,23 @@ export default function App() {
     )
       return;
     stopPreview();
+    if (next !== "settings" && next !== "dictation") setReviewItems(null);
+    if (next !== "completion") setViewing(null);
     setPage(next);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
+  function confirmReplaceDraft() {
+    const count = itemsRef.current.length;
+    return (
+      !count ||
+      window.confirm(
+        `开始新的录入会替换当前清单（${count} 项）。替换后可在“内容确认”页点“撤销上次应用”恢复。继续吗？`,
+      )
+    );
+  }
   async function addPictures(files: File[]) {
     if (!files.length || !loaded || openingDraft) return;
+    if (!confirmReplaceDraft()) return;
     setOpeningDraft(true);
     try {
       const pics = await Promise.all(files.map(readPicture));
@@ -203,6 +276,7 @@ export default function App() {
     }
   }
   async function startTextDraft() {
+    if (!confirmReplaceDraft()) return;
     setOpeningDraft(true);
     try {
       await applyDraft([], [], []);
@@ -263,48 +337,64 @@ export default function App() {
     (s: Session) => {
       latest.current = s;
       setSession(s);
-      void put("session", s).catch(storageError);
+      if (!unreadable.current.has("session"))
+        void put("session", s).catch(storageError);
       setHistory((h) => [s, ...h.filter((v) => v.id !== s.id)].slice(0, 100));
     },
     [storageError],
   );
   function start() {
-    if (!items.length) return;
-    if (items.some((i) => itemIssue(i))) {
-      notify("清单中还有整行串读、乱码或待核查内容，请先修正。");
+    const list = reviewItems ?? items;
+    if (!list.length) return;
+    if (list.some((i) => itemIssue(i))) {
+      if (reviewItems) {
+        notify("复习清单里有需要核对的内容，请在错词本里修正后再复习。");
+        return;
+      }
+      notify("清单中还有整行串读、乱码或待核对内容，请先修正。");
       go("content");
       return;
     }
-    if (items.some((v) => !v.spoken.trim() || !v.answer.trim())) {
+    if (list.some((v) => !v.spoken.trim() || !v.answer.trim())) {
       notify("请补全每一项的朗读内容和标准答案");
       return;
     }
     if (
       settings.mode.includes("提示") &&
-      items.some((v) => v.spoken === v.answer)
+      list.some((v) => v.spoken === v.answer)
     ) {
       notify("提示模式需要不同的朗读提示与标准答案，请返回内容页补全并确认");
       return;
     }
     stopPreview();
-    const ordered = settings.order === "random" ? shuffle(items) : items;
+    const ordered = settings.order === "random" ? shuffle(list) : list;
     const s: Session = {
       id: crypto.randomUUID(),
       items: ordered.map((v) => ({ ...v, hint: settings.showAnswer })),
       index: 0,
       phase: "preparing",
       round: 1,
-      settings: { ...settings },
+      // 复习模式只记在本次会话里，不改全局设置。
+      settings: reviewItems
+        ? { ...settings, mode: "错词复习" }
+        : { ...settings },
       started: Date.now(),
     };
     saveSession(s);
+    setReviewItems(null);
     go("dictation");
   }
   function resume(s: Session) {
     if (s.items.some((i) => itemIssue(i))) {
-      setItems(s.items);
-      notify("这份旧清单需要核查，已转到编辑页；原听写记录仍保留。");
-      go("content");
+      // 走 applyDraft：当前草稿先存快照，可在内容页撤销。
+      void applyDraft(s.items, [], [])
+        .then(() => {
+          notify(
+            "这份旧清单需要核对，已转到编辑页；原清单可点“撤销上次应用”恢复，听写记录仍保留。",
+          );
+          go("content");
+        })
+        .catch((e) => notify(String(e)));
       return;
     }
     const next = { ...s, phase: "paused" as const, round: s.round + 1 };
@@ -312,24 +402,87 @@ export default function App() {
     go("dictation");
   }
   function review(list: Item[]) {
-    setItems(
-      list.map((v) => ({
-        ...v,
-        id: crypto.randomUUID(),
-        hint: false,
-        marked: false,
-      })),
-    );
-    setSettings((v) => ({ ...v, mode: "错词复习" }));
+    if (!list.length) return;
+    // 保留 id，复习写对后保存核对结果才能把它移出错词本。
+    setReviewItems(list.map((v) => ({ ...v, hint: false, marked: false })));
     go("settings");
   }
   function addWrong(list: Item[]) {
     setWrong((v) => [
       ...v,
       ...list
-        .filter((a) => !v.some((b) => b.answer === a.answer))
+        .filter((a) => !v.some((b) => b.answer.trim() === a.answer.trim()))
         .map((a) => ({ ...a, id: crypto.randomUUID() })),
     ]);
+  }
+  /** 与小程序一致：本次已核对的词先移出，再加入核对为错误或漏写的词。 */
+  function saveWrong(checked: Item[], wrongList: Item[]) {
+    setWrong((current) => {
+      const ids = new Set(checked.map((v) => v.id)),
+        answers = new Set(checked.map((v) => v.answer.trim()));
+      const notes = new Map(
+        current
+          .filter((v) => v.note && answers.has(v.answer.trim()))
+          .map((v) => [v.answer.trim(), v.note]),
+      );
+      const next = current.filter(
+        (v) => !ids.has(v.id) && !answers.has(v.answer.trim()),
+      );
+      for (const item of wrongList) {
+        const answer = item.answer.trim();
+        if (next.some((v) => v.answer.trim() === answer)) continue;
+        next.push({
+          ...item,
+          hint: false,
+          marked: false,
+          note: item.note || notes.get(answer),
+        });
+      }
+      return next;
+    });
+    setRemovedWrong(null);
+  }
+  function masterWrong(item: Item) {
+    const index = wrong.findIndex((v) => v.id === item.id);
+    if (index < 0) return;
+    setRemovedWrong({ item: wrong[index], index });
+    setWrong(wrong.filter((v) => v.id !== item.id));
+  }
+  function undoMastered() {
+    if (!removedWrong) return;
+    const { item, index } = removedWrong;
+    setWrong((current) =>
+      current.some((v) => v.id === item.id)
+        ? current
+        : [...current.slice(0, index), item, ...current.slice(index)],
+    );
+    setRemovedWrong(null);
+  }
+  async function explainWrong(v: Item) {
+    if (explaining.includes(v.id)) return;
+    if (
+      v.note?.trim() &&
+      !v.note.startsWith("AI 生成") &&
+      !window.confirm("AI 记忆提示会替换你写的记忆方法，继续吗？")
+    )
+      return;
+    setExplaining((ids) => [...ids, v.id]);
+    try {
+      const d = await api("explain", { text: v.answer });
+      setWrong((a) =>
+        a.map((b) =>
+          b.id === v.id ? { ...b, note: `AI 生成（请核对）：${d.text}` } : b,
+        ),
+      );
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setExplaining((ids) => ids.filter((id) => id !== v.id));
+    }
+  }
+  function openServices() {
+    go("services");
+    setTimeout(() => tokenInput.current?.focus(), 0);
   }
   const pageTitles: Record<Page, string> = {
     home: "让每一次听写，都从容一点。",
@@ -369,11 +522,18 @@ export default function App() {
               { id: "home", label: "开始听写", icon: Home },
               { id: "history", label: "听写记录", icon: Clock },
               { id: "wrong", label: "我的错词本", icon: BookOpen },
+              // 窄屏没有侧栏底部的“服务与设置”，在底部导航补一个入口。
+              {
+                id: "services",
+                label: "设置",
+                icon: Settings2,
+                mobileOnly: true,
+              },
             ] as const
           ).map((n) => (
             <button
               className={
-                page === n.id ||
+                (page === n.id ||
                 (n.id === "home" &&
                   [
                     "images",
@@ -383,7 +543,7 @@ export default function App() {
                     "completion",
                   ].includes(page))
                   ? "active"
-                  : ""
+                  : "") + ("mobileOnly" in n ? " nav-mobile-only" : "")
               }
               aria-current={
                 page === n.id ||
@@ -456,22 +616,66 @@ export default function App() {
           </div>
           <button
             className="connection"
+            aria-label="服务与设置"
             onClick={() => {
-              go("services");
+              if (authNeeded) openServices();
+              else go("services");
               void checkHealth();
             }}
           >
             <span
               className={`status-dot ${health.TTS?.state === "ready" ? "online" : ""}`}
             />
-            {health.TTS?.state === "ready"
-              ? health.TTS?.backend === "edge-tts"
-                ? "在线语音已验证"
-                : "本地语音已连接"
-              : "查看服务状态"}
+            {authNeeded
+              ? "填写访问口令"
+              : health.TTS?.state === "ready"
+                ? health.TTS?.backend !== "mlx-audio"
+                  ? "在线语音已验证"
+                  : "本地语音已连接"
+                : "服务与设置"}
           </button>
         </header>
         <main id="study-content" tabIndex={-1}>
+          {authNeeded && page !== "services" && (
+            <section className="panel access-card" role="alert">
+              <div>
+                <strong>需要应用访问口令</strong>
+                <p className="muted">
+                  {authNeeded}
+                  。服务器设置了访问口令，填写后才能识别图片、朗读和批改。
+                </p>
+              </div>
+              <button className="primary" onClick={openServices}>
+                去填写口令
+                <ArrowRight size={16} />
+              </button>
+            </section>
+          )}
+          {readFailures.length > 0 && (
+            <section className="panel access-card" role="alert">
+              <div>
+                <strong>部分本地记录没有读出来</strong>
+                <p className="muted">
+                  为避免覆盖已保存的内容，这些记录本次不会自动保存：
+                  {readFailures
+                    .map(
+                      (key) =>
+                        ({
+                          draft: "听写清单",
+                          session: "进行中的听写",
+                          history: "听写记录",
+                          wrong: "错词本",
+                          pictures: "来源图片",
+                          "draft-backup": "撤销快照",
+                        })[key] || key,
+                    )
+                    .join("、")}
+                  。请检查浏览器存储权限后刷新页面。
+                </p>
+              </div>
+              <button onClick={() => location.reload()}>刷新页面</button>
+            </section>
+          )}
           <input
             ref={upload}
             hidden
@@ -581,7 +785,12 @@ export default function App() {
             <Settings
               value={settings}
               onChange={setSettings}
-              count={items.length}
+              count={(reviewItems ?? items).length}
+              reviewing={Boolean(reviewItems)}
+              onCancelReview={() => {
+                setReviewItems(null);
+                go("wrong");
+              }}
               onStart={start}
               notify={notify}
             />
@@ -598,12 +807,12 @@ export default function App() {
               notify={notify}
             />
           )}
-          {page === "completion" && session && (
+          {page === "completion" && (viewing ?? session) && (
             <Completion
-              key={session.id}
-              session={session}
+              key={(viewing ?? session)!.id}
+              session={(viewing ?? session)!}
               onReview={review}
-              onWrong={addWrong}
+              onSaveWrong={saveWrong}
               notify={notify}
             />
           )}
@@ -634,8 +843,8 @@ export default function App() {
                     <button
                       onClick={() => {
                         if (h.phase === "completed") {
-                          setSession(h);
                           go("completion");
+                          setViewing(h);
                         } else resume(h);
                       }}
                     >
@@ -643,6 +852,12 @@ export default function App() {
                     </button>
                     <button
                       onClick={() => {
+                        if (
+                          !window.confirm(
+                            "删除这条听写记录？它的核对结果也会一起删除，无法恢复。",
+                          )
+                        )
+                          return;
                         setHistory((v) => v.filter((a) => a.id !== h.id));
                         void put(`grade:${h.id}`, undefined);
                         if (session?.id === h.id) {
@@ -678,6 +893,12 @@ export default function App() {
                   开始复习
                 </button>
               </div>
+              {removedWrong && (
+                <p className="notice" role="status">
+                  已移出“{removedWrong.item.answer}”。
+                  <button onClick={undoMastered}>撤销</button>
+                </p>
+              )}
               <div className="row">
                 <input
                   aria-label="搜索错词"
@@ -725,39 +946,23 @@ export default function App() {
                     </label>
                     <div className="row">
                       <button
-                        onClick={() =>
-                          void api("explain", { text: v.answer })
-                            .then((d) =>
-                              setWrong((a) =>
-                                a.map((b) =>
-                                  b.id === v.id
-                                    ? {
-                                        ...b,
-                                        note: `AI 生成（请核对）：${d.text}`,
-                                      }
-                                    : b,
-                                ),
-                              ),
-                            )
-                            .catch((e) => notify(String(e)))
-                        }
+                        disabled={explaining.includes(v.id)}
+                        onClick={() => void explainWrong(v)}
                       >
-                        AI 记忆提示
+                        {explaining.includes(v.id)
+                          ? "正在生成…"
+                          : "AI 记忆提示"}
                       </button>
                       <button onClick={() => review([v])}>听写这一项</button>
-                      <button
-                        onClick={() =>
-                          setWrong((a) => a.filter((b) => b.id !== v.id))
-                        }
-                      >
-                        删除
+                      <button onClick={() => masterWrong(v)}>
+                        已掌握，移出
                       </button>
                     </div>
                   </div>
                 ))}
               {!wrong.length && (
                 <div className="empty">
-                  还没有错词。批改后确认的错词可以加入这里。
+                  还没有错词。核对答案并保存后，错误和漏写的词会出现在这里。
                 </div>
               )}
             </section>
@@ -769,10 +974,11 @@ export default function App() {
                 onDirtyChange={setPendingAISettings}
                 onSaved={(saved, changed) => {
                   if (changed.includes("TTS_BACKEND")) {
-                    const backend =
-                      saved.values.TTS_BACKEND === "mlx-audio"
-                        ? "mlx-audio"
-                        : "edge-tts";
+                    const backend = ttsBackends.includes(
+                      saved.values.TTS_BACKEND as TtsBackend,
+                    )
+                      ? (saved.values.TTS_BACKEND as TtsBackend)
+                      : "edge-tts";
                     setSettings((current) => ({
                       ...current,
                       ttsBackend: backend,
@@ -830,6 +1036,7 @@ export default function App() {
                   <label>
                     应用访问口令
                     <input
+                      ref={tokenInput}
                       type="password"
                       autoComplete="off"
                       value={token}
@@ -837,9 +1044,17 @@ export default function App() {
                       placeholder="填写服务器 APP_ACCESS_TOKEN"
                     />
                   </label>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={rememberToken}
+                      onChange={(e) => setRememberToken(e.target.checked)}
+                    />
+                    在此浏览器记住口令（公用电脑请不要勾选）
+                  </label>
                   <button
                     onClick={() => {
-                      setAccess(token);
+                      setAccess(token.trim(), rememberToken);
                       setAIConnectionVersion((version) => version + 1);
                       void checkHealth();
                     }}
@@ -877,6 +1092,12 @@ export default function App() {
                     </button>
                     <button
                       onClick={() => {
+                        if (
+                          !window.confirm(
+                            `清除全部 ${history.length} 条听写记录和核对结果？此操作无法恢复。`,
+                          )
+                        )
+                          return;
                         setHistory([]);
                         setSession(null);
                         void put("session", undefined);
@@ -886,7 +1107,21 @@ export default function App() {
                     >
                       清除听写历史
                     </button>
-                    <button onClick={() => setWrong([])}>清空错词本</button>
+                    <button
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            `清空错词本（${wrong.length} 项）？此操作无法恢复。`,
+                          )
+                        )
+                          return;
+                        setWrong([]);
+                        setRemovedWrong(null);
+                        notify("已清空错词本");
+                      }}
+                    >
+                      清空错词本
+                    </button>
                     <button
                       className="danger"
                       onClick={() => setDeleteAll(true)}
@@ -916,22 +1151,19 @@ export default function App() {
         </div>
       )}
       {deleteAll && (
-        <div className="modal-backdrop">
-          <div className="panel modal">
-            <h2>清除所有本地数据？</h2>
-            <p>将删除此浏览器内的图片、清单、历史、批改和错词记录。</p>
-            <button
-              className="danger"
-              onClick={async () => {
-                await clear();
-                location.reload();
-              }}
-            >
-              确认清除
-            </button>
-            <button onClick={() => setDeleteAll(false)}>取消</button>
-          </div>
-        </div>
+        <Dialog title="清除所有本地数据？" onClose={() => setDeleteAll(false)}>
+          <p>将删除此浏览器内的图片、清单、历史、批改和错词记录。</p>
+          <button
+            className="danger"
+            onClick={async () => {
+              await clear();
+              location.reload();
+            }}
+          >
+            确认清除
+          </button>
+          <button onClick={() => setDeleteAll(false)}>取消</button>
+        </Dialog>
       )}
     </div>
   );

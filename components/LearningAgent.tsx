@@ -163,7 +163,14 @@ export default function LearningAgent({
           disabled={applying}
           onChange={(e) => setInstruction(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !busy) void run();
+            // 输入法选词时的回车不发送。
+            if (
+              e.key === "Enter" &&
+              !e.nativeEvent.isComposing &&
+              e.keyCode !== 229 &&
+              !busy
+            )
+              void run();
           }}
         />
         <button

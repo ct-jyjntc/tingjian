@@ -26,13 +26,40 @@ import {
   type PublicAISettings,
 } from "@/lib/ai-settings";
 import { api, previewText, stopPreview } from "@/lib/client";
+import { speechVoices, ttsBackends, type TtsBackend } from "@/lib/voices";
 
+type Request = (action: string, data?: unknown) => Promise<any>;
+type Speech = { play: () => Promise<void>; stop: () => void };
+const webSpeech = (value: (key: AIKey) => string): Speech => ({
+  play: () => {
+    const chosen = value("TTS_BACKEND") as TtsBackend;
+    const backend = ttsBackends.includes(chosen) ? chosen : "mlx-audio";
+    return previewText(
+      "你好，这是听见的语音连接测试。",
+      speechVoices[backend][0].id,
+      1,
+      "Chinese",
+      "",
+      backend,
+    );
+  },
+  stop: stopPreview,
+});
+
+/**
+ * Server AI configuration. The web app uses its access-token API; the admin
+ * console passes its own request function and speech test.
+ */
 export default function AISettings({
   onSaved,
   onDirtyChange,
+  request = api,
+  speech,
 }: {
   onSaved: (settings: PublicAISettings, changed: AIKey[]) => void;
   onDirtyChange: (dirty: boolean) => void;
+  request?: Request;
+  speech?: Speech;
 }) {
   const [saved, setSaved] = useState<PublicAISettings | null>(null);
   const [changes, setChanges] = useState<AIPatch>({});
@@ -48,6 +75,7 @@ export default function AISettings({
     Partial<Record<AIKey, string>>
   >({});
   const dirty = Object.keys(changes).length > 0;
+  const tts = speech ?? webSpeech(value);
   useEffect(() => {
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
@@ -58,7 +86,7 @@ export default function AISettings({
     setError("");
     setMessage("");
     try {
-      setSaved(await api("ai-settings"));
+      setSaved(await request("ai-settings"));
       setChanges({});
       setVisibleKeys([]);
       setReuseSecrets([]);
@@ -71,7 +99,7 @@ export default function AISettings({
   }
   useEffect(() => {
     void reload();
-    return () => stopPreview();
+    return () => tts.stop();
   }, []);
   useEffect(() => {
     if (!dirty) return;
@@ -142,8 +170,11 @@ export default function AISettings({
     }
     setBusy(true);
     try {
-      const next = (await api("ai-settings", parsed.data)) as PublicAISettings;
-      stopPreview();
+      const next = (await request(
+        "ai-settings",
+        parsed.data,
+      )) as PublicAISettings;
+      tts.stop();
       setSaved(next);
       setChanges({});
       setVisibleKeys([]);
@@ -164,19 +195,10 @@ export default function AISettings({
     setMessage("");
     try {
       if (service === "llm") {
-        const result = await api("ai-settings-test", { service: "LLM" });
+        const result = await request("ai-settings-test", { service: "LLM" });
         setMessage(result.message);
       } else {
-        const backend =
-          value("TTS_BACKEND") === "mlx-audio" ? "mlx-audio" : "edge-tts";
-        await previewText(
-          "你好，这是听见的语音连接测试。",
-          backend === "edge-tts" ? "edge-auto" : "Vivian",
-          1,
-          "Chinese",
-          "",
-          backend,
-        );
+        await tts.play();
         setMessage("测试音频已开始播放。");
       }
     } catch (error) {
@@ -429,7 +451,7 @@ export default function AISettings({
                     <Volume2 size={16} />
                     {testing ? "正在生成测试语音…" : "试听已保存服务"}
                   </button>
-                  <button onClick={stopPreview}>停止试听</button>
+                  <button onClick={tts.stop}>停止试听</button>
                 </div>
               )}
               {(section === "llm" || section === "tts") && (
