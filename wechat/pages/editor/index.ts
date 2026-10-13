@@ -28,6 +28,7 @@ import {
   confirm,
   notify,
   showError,
+  openPage,
   requireLogin,
   type InputEvent,
   type TapEvent,
@@ -41,6 +42,32 @@ import {
   inputCount,
   type EditorWork,
 } from "../../utils/workspace";
+import { applyTheme, currentTheme, type ThemeId } from "../../utils/theme";
+
+// 各主题的界面文案；页面结构相同，只换说法。
+const copy: Record<
+  ThemeId,
+  { steps: string[]; answer: string; aiTag: string; review: string }
+> = {
+  kids: {
+    steps: ["准备", "听写", "核对"],
+    answer: "要写：",
+    aiTag: "AI 加的",
+    review: "去对一下",
+  },
+  teen: {
+    steps: ["01 准备", "02 听写", "03 核对"],
+    answer: "答案 ",
+    aiTag: "AI",
+    review: "核对",
+  },
+  std: {
+    steps: ["准备", "听写", "核对"],
+    answer: "答案 ",
+    aiTag: "AI",
+    review: "核对",
+  },
+};
 
 type ItemView = Pick<
   Item,
@@ -51,7 +78,7 @@ type ItemView = Pick<
   | "source"
   | "generated"
   | "reviewed"
-> & { issue: string; number: number };
+> & { issue: string; number: number; padded: string; tone: number };
 type Proposal = {
   message: string;
   proposal?: Item[];
@@ -69,6 +96,8 @@ const viewItems = (items: Item[]): ItemView[] =>
     reviewed: item.reviewed || false,
     issue: itemIssue(item) || "",
     number: index + 1,
+    padded: String(index + 1).padStart(2, "0"),
+    tone: index % 4,
   }));
 Page({
   behaviors: [formFocus],
@@ -117,6 +146,9 @@ Page({
     previewing: false,
     taskKind: "",
     taskError: "",
+    ui: copy.std,
+    firstIssue: 0,
+    materialCount: 0,
   },
   draft: { title: "新的听写", items: [], materials: [] } as DraftDocument,
   originalPhoto: "",
@@ -129,6 +161,8 @@ Page({
   staged: false,
   inputTimer: null as ReturnType<typeof setTimeout> | null,
   picking: false,
+  // Photo preview hides the page; it must not cancel a running task.
+  viewingPhoto: false,
   async onLoad(options: Record<string, string | undefined>) {
     if (
       !requireLogin(`/pages/editor/index${options.new === "1" ? "?new=1" : ""}`)
@@ -171,7 +205,7 @@ Page({
       const preferences = {
         ...defaults,
         ...settings,
-        voiceControl: readWork<boolean>("voice-enabled") ?? true,
+        voiceControl: readWork<boolean>("voice-enabled") ?? false,
         allowHints: false,
         ttsBackend: service.ttsBackend,
       };
@@ -206,10 +240,13 @@ Page({
     }
   },
   onShow() {
+    this.viewingPhoto = false;
+    applyTheme(this);
+    this.setData({ ui: copy[currentTheme()] });
     if (!this.loaded) return;
     try {
       this.setData({
-        "settings.voiceControl": readWork<boolean>("voice-enabled") ?? true,
+        "settings.voiceControl": readWork<boolean>("voice-enabled") ?? false,
       });
     } catch (error) {
       showError(error);
@@ -217,7 +254,7 @@ Page({
   },
   onHide() {
     this.persistInput();
-    if (!this.picking) this.cancel();
+    if (!this.picking && !this.viewingPhoto) this.cancel();
     this.player?.stop();
     if (this.loaded && !this.staged) void this.syncQuietly();
   },
@@ -235,6 +272,8 @@ Page({
         items: viewItems(this.draft.items),
         count: this.draft.items.length,
         issueCount: this.draft.items.filter((item) => itemIssue(item)).length,
+        firstIssue: this.draft.items.findIndex((item) => itemIssue(item)) + 1,
+        materialCount: this.draft.materials.length,
         sourceText: this.draft.materials
           .map((m) => `${m.source}\n${m.text}`)
           .join("\n\n"),
@@ -319,6 +358,18 @@ Page({
       wx.pageScrollTo({ selector: "#import-card", duration: 200 }),
     );
   },
+  openPanel(event: TapEvent) {
+    const key = event.currentTarget.dataset.panel as
+      "showAssistant" | "showSettings";
+    const selector = {
+      showAssistant: "#assistant-card",
+      showSettings: "#settings-card",
+    }[key];
+    if (!selector) return;
+    this.setData({ [key]: true }, () =>
+      wx.pageScrollTo({ selector, duration: 200 }),
+    );
+  },
   togglePanel(event: TapEvent) {
     const key = event.currentTarget.dataset.panel as
       "showImport" | "showAssistant" | "showSettings";
@@ -329,7 +380,10 @@ Page({
     this.setData({ inputMode: String(event.currentTarget.dataset.mode) });
   },
   retryLoad() {
-    wx.redirectTo({ url: `/pages/editor/index${this.staged ? "?new=1" : ""}` });
+    wx.redirectTo({
+      url: `/pages/editor/index${this.staged ? "?new=1" : ""}`,
+      fail: () => notify("页面未打开，请重试"),
+    });
   },
   instructionInput(event: InputEvent) {
     this.setData({ instruction: event.detail.value });
@@ -393,7 +447,14 @@ Page({
     this.setData({ photo: this.originalPhoto });
   },
   previewPhoto() {
-    if (this.data.photo) wx.previewImage({ urls: [this.data.photo] });
+    if (!this.data.photo) return;
+    this.viewingPhoto = true;
+    wx.previewImage({
+      urls: [this.data.photo],
+      fail: () => {
+        this.viewingPhoto = false;
+      },
+    });
   },
   cancel() {
     if (this.scope) {
@@ -457,7 +518,7 @@ Page({
       this.setData({
         showImport: false,
         message: [
-          `已识别 ${result.items.length} 项，请对照课本核查。`,
+          `已识别 ${result.items.length} 项，请对照课本核对。`,
           ...result.warnings,
         ].join("\n"),
       });
@@ -602,6 +663,7 @@ Page({
       this.proposalBase = base;
       this.setData({ message: "助手已完成，请查看下面的草稿。" });
     } catch (error) {
+      if (error instanceof Cancelled) return;
       this.setData({
         taskError:
           error instanceof Error ? error.message : "任务未完成，请重试",
@@ -818,7 +880,7 @@ Page({
         this.setData({ localDraft: false });
       }
       clearWork("draft-input");
-      wx.navigateTo({ url: "/pages/practice/index?autostart=1" });
+      openPage("/pages/practice/index?autostart=1");
     } catch (error) {
       showError(error);
     } finally {

@@ -1,4 +1,4 @@
-<view class="nav-wrap">
+<view wx:if="{{!hidden}}" class="nav-wrap theme-{{theme}}" style="{{themeStyle}}">
   <view class="tab-bar" role="tablist">
     <button
       wx:for="{{tabs}}"
@@ -12,8 +12,11 @@
       aria-label="{{item.label}}"
       aria-selected="{{selected === index}}"
     >
-      <image
-        src="/assets/{{item.icon}}{{selected === index ? '-active' : ''}}.png"
+      <text wx:if="{{theme === 'kids'}}" class="tab-emoji" aria-hidden="true"
+        >{{item.emoji}}</text
+      ><image
+        wx:else
+        src="/assets/{{item.icon}}{{selected === index ? activeIcon : idleIcon}}.png"
         mode="aspectFit"
         aria-hidden="true"
       /><text>{{item.label}}</text>

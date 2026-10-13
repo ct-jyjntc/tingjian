@@ -10,12 +10,12 @@ import {
   type SessionAgentReply,
   type SessionContext,
 } from "../../shared";
-import { ai } from "../../utils/api";
+import { ai, APIError } from "../../utils/api";
 import {
   readDocument,
+  localDocument,
   writeLocal,
   syncDocument,
-  saveDocument,
 } from "../../utils/storage";
 import { AudioPlayer } from "../../utils/audio";
 import { ContinuousRecorder, SpeechTurns } from "../../utils/listening";
@@ -24,10 +24,17 @@ import { readWork, saveWork } from "../../utils/workspace";
 import { TaskScope, Cancelled } from "../../utils/task";
 import {
   confirm,
+  notify,
   showError,
   requireLogin,
   type TapEvent,
 } from "../../utils/ui";
+import {
+  applyTheme,
+  currentTheme,
+  hasFocusMode,
+  type ThemeId,
+} from "../../utils/theme";
 
 const labels: Record<Session["phase"], string> = {
   idle: "准备好就开始",
@@ -38,6 +45,88 @@ const labels: Record<Session["phase"], string> = {
   confirming: "确认结束这次听写",
   completed: "这次练习完成了",
   error: "声音暂时没跟上",
+};
+
+// 各主题的展示文案；状态机与按钮行为三套主题完全一致。
+const copy: Record<
+  ThemeId,
+  {
+    playTitle: string;
+    playSub: string;
+    waitTitle: string;
+    waitVoice: string;
+    waitTap: string;
+    prev: string;
+    repeat: string;
+    slower: string;
+    mark: string;
+    marked: string;
+    voiceTitle: string;
+    pause: string;
+    again: string;
+    next: string;
+    last: string;
+    helper: string;
+    heardTag: string;
+  }
+> = {
+  std: {
+    playTitle: "正在朗读",
+    playSub: "朗读时不识别语音，避免误听",
+    waitTitle: "慢慢写，不着急",
+    waitVoice: "写好后说“写好了”，或者点下方按钮",
+    waitTap: "写好后点下方按钮继续",
+    prev: "上一项",
+    repeat: "重听",
+    slower: "慢一点",
+    mark: "标记不会",
+    marked: "已标记 · 取消",
+    voiceTitle: "语音控制",
+    pause: "暂停",
+    again: "重听",
+    next: "写好了，下一项",
+    last: "写好了，完成听写 ✓",
+    helper: "听写助手",
+    heardTag: "语音 · 已转写",
+  },
+  kids: {
+    playTitle: "竖起耳朵听～",
+    playSub: "小听读的时候，先不用说话哦",
+    waitTitle: "慢慢写，我等你！",
+    waitVoice: "写好了点下面的绿色按钮，或者说“写好了”",
+    waitTap: "写好了点下面的绿色按钮",
+    prev: "上一个",
+    repeat: "再读一遍",
+    slower: "慢一点",
+    mark: "不会写",
+    marked: "已标记 · 取消",
+    voiceTitle: "用说话来控制",
+    pause: "⏸ 暂停",
+    again: "🔁 再听",
+    next: "写好了 ▶",
+    last: "写好了，完成 ✓",
+    helper: "💡 小听",
+    heardTag: "🎤 你说",
+  },
+  teen: {
+    playTitle: "正在朗读…",
+    playSub: "朗读时不识别语音，防止误听",
+    waitTitle: "到你写了",
+    waitVoice: "写好再继续，不催你",
+    waitTap: "写好再继续，不催你",
+    prev: "上一项",
+    repeat: "重听",
+    slower: "慢一点",
+    mark: "标记不会",
+    marked: "已标记 · 取消",
+    voiceTitle: "语音指令",
+    pause: "暂停",
+    again: "重听",
+    next: "写好了，下一项 →",
+    last: "写好了，完成听写 ✓",
+    helper: "",
+    heardTag: "语音 · 已转写",
+  },
 };
 Page({
   data: {
@@ -54,12 +143,29 @@ Page({
     syncError: "",
     finishing: false,
     voiceEnabled: true,
+    voiceIntro: false,
     micState: "off",
     voiceError: "",
     heard: "",
     voiceFeedback: "",
     showVoiceHelp: false,
+    theme: "",
+    themeStyle: "",
+    focusDark: false,
+    copy: copy.std,
+    title: "准备好就开始",
+    subtitle: "",
+    indexLabel: "01",
+    segments: [] as string[],
+    written: 0,
+    repeats: 1,
+    gap: 0,
+    waitClock: "0:00",
   },
+  themeId: "std" as ThemeId,
+  waitStart: 0,
+  waitIndex: -1,
+  waitTimer: 0 as ReturnType<typeof setTimeout> | 0,
   session: null as Session | null,
   player: null as AudioPlayer | null,
   recorder: null as ContinuousRecorder | null,
@@ -72,19 +178,30 @@ Page({
   echoUntil: 0,
   beforeEnd: "paused" as Session["phase"],
   interrupt: null as (() => void) | null,
+  interruptEnd: null as (() => void) | null,
   async onLoad(options: Record<string, string | undefined>) {
     if (!requireLogin("/pages/practice/index")) return;
     this.player = new AudioPlayer();
     this.recorder = new ContinuousRecorder();
-    this.setData({ voiceEnabled: readWork<boolean>("voice-enabled") ?? true });
-    this.interrupt = () => this.pauseForBackground();
+    // 第一次听写先介绍语音控制，用户点开启后才申请录音权限，避免一进来连弹两个授权。
+    const voicePreference = readWork<boolean>("voice-enabled");
+    this.setData({
+      voiceEnabled: voicePreference ?? false,
+      voiceIntro: voicePreference === null,
+    });
+    this.interrupt = () => this.interrupted();
+    this.interruptEnd = () => this.resumeAfterInterruption();
     wx.onAudioInterruptionBegin(this.interrupt);
+    wx.onAudioInterruptionEnd?.(this.interruptEnd);
     try {
       const session = await readDocument<Session>("session");
       if (!session?.items.length)
         throw new Error("还没有正在进行的听写，请先准备一份清单");
       this.session = session;
       if (session.phase === "completed") {
+        // 先渲染出完成状态，保存失败时页面上才有错误提示和“查看听写结果”重试按钮。
+        this.render();
+        this.setData({ loading: false });
         await this.finish();
         return;
       }
@@ -109,7 +226,11 @@ Page({
     }
   },
   onShow() {
+    this.themeId = currentTheme();
+    this.setData({ copy: copy[this.themeId] });
+    this.applyFocus(true);
     this.visible = true;
+    this.render();
     if (this.session) {
       wx.setKeepScreenOn?.({ keepScreenOn: true });
       if (this.data.voiceEnabled) void this.startListening();
@@ -126,14 +247,100 @@ Page({
     this.visible = false;
     this.pauseForBackground();
     if (this.interrupt) wx.offAudioInterruptionBegin(this.interrupt);
+    if (this.interruptEnd) wx.offAudioInterruptionEnd?.(this.interruptEnd);
+    if (this.waitTimer) clearTimeout(this.waitTimer);
+    this.waitTimer = 0;
+  },
+  /** 中学主题朗读时切到深色专注模式，等你写和完成时回到浅色。 */
+  applyFocus(force = false) {
+    const phase = this.session?.phase;
+    // Stays on while waiting too: flipping light/dark between words is jarring.
+    const focus = Boolean(phase) && phase !== "completed";
+    const dark = focus && hasFocusMode(this.themeId);
+    if (!force && dark === this.data.focusDark) return;
+    applyTheme(this, this.themeId, { focus });
+    if (hasFocusMode(this.themeId))
+      wx.setNavigationBarTitle({
+        title: dark ? "专注模式" : "听见陪你听写",
+        fail() {},
+      });
+  },
+  /** “已等待 0:18”：进入等你写时开始计时，换题或离开等待状态时归零。 */
+  syncWaitClock() {
+    const session = this.session;
+    const waiting = session?.phase === "waiting";
+    if (!waiting) this.waitStart = 0;
+    else if (!this.waitStart || this.waitIndex !== session.index) {
+      this.waitStart = Date.now();
+      this.waitIndex = session.index;
+    }
+    const run = waiting && this.visible;
+    if (run && !this.waitTimer) this.scheduleWait();
+    else if (!run && this.waitTimer) {
+      clearTimeout(this.waitTimer);
+      this.waitTimer = 0;
+    }
+    if (waiting) this.tickWait();
+  },
+  scheduleWait() {
+    this.waitTimer = setTimeout(() => {
+      this.tickWait();
+      if (this.waitTimer) this.scheduleWait();
+    }, 1000);
+  },
+  tickWait() {
+    const seconds = Math.max(
+      0,
+      Math.floor((Date.now() - this.waitStart) / 1000),
+    );
+    const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    if (clock !== this.data.waitClock) this.setData({ waitClock: clock });
   },
   render() {
     const session = this.session;
     if (!session) return;
     const item = session.items[session.index];
+    const text = copy[this.themeId];
+    const phase = session.phase;
+    const completed = phase === "completed";
     this.setData({
-      phase: session.phase,
-      label: labels[session.phase],
+      phase,
+      label: labels[phase],
+      title:
+        phase === "playing"
+          ? text.playTitle
+          : phase === "waiting"
+            ? text.waitTitle
+            : labels[phase],
+      subtitle:
+        phase === "waiting"
+          ? this.data.voiceEnabled
+            ? text.waitVoice
+            : text.waitTap
+          : phase === "playing"
+            ? text.playSub
+            : phase === "preparing"
+              ? "正在获取朗读音频，请稍候。"
+              : completed
+                ? "进度已保留，接下来核对答案。"
+                : phase === "error"
+                  ? "检查网络后，可以重试当前项。"
+                  : this.data.voiceEnabled
+                    ? "准备好后，说“开始”或点继续。"
+                    : "准备好后，点一下继续。",
+      indexLabel: String(session.index + 1).padStart(2, "0"),
+      segments: session.items.map((entry, index) =>
+        !completed && index === session.index
+          ? "n"
+          : entry.marked
+            ? "m"
+            : completed || index < session.index
+              ? "d"
+              : "",
+      ),
+      written: completed ? session.items.length : session.index,
+      repeats: session.settings.repeats,
+      gap: session.settings.gap,
       index: session.index + 1,
       total: session.items.length,
       progress: Math.round(
@@ -148,6 +355,8 @@ Page({
       speed: Math.round(session.settings.speed * 10) / 10,
       error: session.error || "",
     });
+    this.applyFocus();
+    this.syncWaitClock();
     this.refreshMicState();
   },
   update(session: Session, sync = false) {
@@ -212,6 +421,23 @@ Page({
         true,
       );
   },
+  /** 来电、闹钟等打断：先安全暂停；页面还在前台时提示可以重新开启语音。 */
+  interrupted() {
+    this.pauseForBackground();
+    if (
+      this.visible &&
+      this.data.voiceEnabled &&
+      this.session?.phase !== "completed"
+    )
+      this.setData({ voiceError: "声音被其他应用打断，语音控制已暂停" });
+    this.refreshMicState();
+  },
+  resumeAfterInterruption() {
+    if (!this.visible || !this.session || this.session.phase === "completed")
+      return;
+    wx.setKeepScreenOn?.({ keepScreenOn: true });
+    if (this.data.voiceEnabled) void this.startListening();
+  },
   togglePlayback() {
     this.action(
       ["playing", "preparing"].includes(this.data.phase)
@@ -270,7 +496,7 @@ Page({
     if (!current || current.phase !== "confirming") return;
     const accepted = await confirm(
       "结束这次听写？",
-      `目前明确确认了 ${current.index} 项。尚未确认的项目会保留为待核查。`,
+      `已经写完 ${current.index} 项。还没听写的项目会留作待核对。`,
       "结束听写",
     );
     if (!this.visible || this.session?.round !== current.round) return;
@@ -488,8 +714,17 @@ Page({
     }
   },
   voiceToggle(event: WechatMiniprogram.CustomEvent<{ value: boolean }>) {
-    const enabled = event.detail.value;
+    this.setVoice(event.detail.value);
+  },
+  enableVoice() {
+    this.setVoice(true);
+  },
+  skipVoice() {
+    this.setVoice(false);
+  },
+  setVoice(enabled: boolean) {
     this.setData({
+      voiceIntro: false,
       voiceEnabled: enabled,
       voiceError: "",
       heard: "",
@@ -500,6 +735,7 @@ Page({
     } catch (error) {
       showError(error);
     }
+    this.render();
     if (enabled) void this.startListening();
     else this.stopListening();
   },
@@ -521,21 +757,40 @@ Page({
     const session = this.session,
       key = `history:${session.id}`;
     try {
-      const previous = await readDocument<HistoryDocument>(key);
+      let previous: HistoryDocument | null;
+      try {
+        previous = await readDocument<HistoryDocument>(key);
+      } catch (error) {
+        // 离线时没有云端记录可读：用本机的（没有就新建），核对页可以完全离线工作。
+        if (!(error instanceof APIError) || error.status !== 0) throw error;
+        previous = localDocument<HistoryDocument>(key);
+      }
       if (!previous)
-        await saveDocument(key, {
+        writeLocal(key, {
           session,
           results: session.items.map(() => ({
             recognized: "",
             status: "待确认",
-            reason: "尚未核查",
+            reason: "尚未核对",
             confirmed: false,
           })),
         });
-      else await syncDocument(key);
-      await syncDocument("session");
+      let syncNotice = "";
+      try {
+        await syncDocument(key);
+        await syncDocument("session");
+      } catch (error) {
+        if (error instanceof Cancelled) throw error;
+        syncNotice =
+          error instanceof APIError && error.status !== 0
+            ? `结果已存在本机，同步未完成：${error.message}`
+            : "暂时没联网，结果已存在本机，联网后会同步";
+      }
       wx.redirectTo({
         url: `/pages/result/index?id=${encodeURIComponent(session.id)}`,
+        success: () => {
+          if (syncNotice) notify(syncNotice);
+        },
         fail: () => {
           this.finishing = false;
           this.setData({
@@ -545,10 +800,11 @@ Page({
         },
       });
     } catch (error) {
-      this.setData({
-        syncError:
-          error instanceof Error ? error.message : "保存未完成，请重试",
-      });
+      if (!(error instanceof Cancelled))
+        this.setData({
+          syncError:
+            error instanceof Error ? error.message : "保存未完成，请重试",
+        });
       this.finishing = false;
       this.setData({ finishing: false });
     }

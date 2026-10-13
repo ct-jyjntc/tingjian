@@ -1,254 +1,715 @@
-.progress-label {
-  margin-bottom: 14rpx;
-  font-size: 28rpx;
-  font-weight: 600;
-}
-.listen-card {
-  margin-top: 28rpx;
-  text-align: center;
-}
-.listening-symbol {
-  height: 88rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12rpx;
-  margin: 24rpx 0;
-}
-.listening-symbol view {
-  width: 10rpx;
-  height: 24rpx;
-  border-radius: 8rpx;
-  background: #30392d;
-}
-.listening-symbol view:nth-child(2),
-.listening-symbol view:nth-child(4) {
-  height: 48rpx;
-}
-.listening-symbol view:nth-child(3) {
-  height: 72rpx;
-}
-.is-playing .listening-symbol view {
-  animation: listening 1s ease-in-out infinite alternate;
-}
-.is-playing .listening-symbol view:nth-child(2) {
-  animation-delay: -0.4s;
-}
-.is-playing .listening-symbol view:nth-child(3) {
-  animation-delay: -0.2s;
-}
-.is-playing .listening-symbol view:nth-child(4) {
-  animation-delay: -0.6s;
-}
-@keyframes listening {
-  from {
-    transform: scaleY(0.55);
-  }
-  to {
-    transform: scaleY(1.1);
-  }
-}
-.listen-subtitle {
-  color: #65695e;
-  font-size: 26rpx;
-}
-.revealed-answer {
-  font-size: 38rpx;
-  padding: 24rpx 12rpx 8rpx;
-  color: #252b25;
-  overflow-wrap: anywhere;
-}
-.primary-controls {
-  margin-top: 24rpx;
-}
-.primary-controls button {
-  padding: 28rpx 20rpx;
-  font-size: 31rpx;
-}
-.quick-controls {
-  display: grid;
-  margin-top: 16rpx;
-}
-.quick-controls button {
-  min-width: 0;
-  font-weight: 500;
-  background: #fff;
-  border: 1rpx solid #e8e8de;
+/* 听写中：三套主题共用结构（顶部进度 → 舞台 / 等你写 → 对话 → 四个控制 → 语音），按 theme-* 换样式。 */
+.practice {
+  padding-bottom: calc(220rpx + env(safe-area-inset-bottom));
 }
 .return-button {
   margin-top: 24rpx;
 }
-@media (prefers-reduced-motion: reduce) {
-  .is-playing .listening-symbol view {
-    animation: none;
-  }
-}
 
-.listen-card {
-  background: #e9eddf;
-  border: 0;
-  border-radius: 36rpx;
-  padding: 28rpx 28rpx 34rpx;
+/* ---------- 顶部进度 ---------- */
+.progress-head {
+  margin-top: 4rpx;
+}
+.progress-count {
+  font-size: 28rpx;
+  color: var(--ink-2);
+}
+.count-now {
+  font-size: 60rpx;
+  line-height: 1.15;
+  color: var(--ink);
+}
+.end-button {
+  min-height: 44px;
+  padding: 10rpx 28rpx;
+  border-radius: 999rpx;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 24rpx;
+  font-weight: 700;
+}
+.track {
+  display: flex;
+  gap: 6rpx;
+  margin-top: 20rpx;
+}
+.track.dense {
+  gap: 2rpx;
+}
+.seg {
+  flex: 1;
+  min-width: 0;
+  height: 16rpx;
+  border-radius: 8rpx;
+  background: var(--line-strong);
+}
+.seg.d {
+  background: var(--success);
+}
+.seg.m {
+  background: var(--danger);
+}
+.seg.n {
+  background: var(--accent);
+}
+.meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+.meta-chips text {
+  height: 56rpx;
+  line-height: 56rpx;
+  padding: 0 22rpx;
+  border-radius: 999rpx;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 24rpx;
+  font-weight: 600;
+}
+.combo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+.combo-tag {
+  height: 48rpx;
+  line-height: 42rpx;
+  padding: 0 18rpx;
+  border: 3rpx solid var(--line-strong);
+  border-radius: 999rpx;
+  color: var(--ink-2);
+  font-size: 22rpx;
+  font-weight: 800;
+}
+.combo-tag.on {
+  background: #c7f33d;
+  border-color: #c7f33d;
+  color: #14151f;
+}
+.kids-top {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  margin-top: 8rpx;
+}
+.kids-end {
+  width: 88rpx !important;
+  min-width: 44px;
+  height: 88rpx;
+  min-height: 44px;
+  padding: 0;
+  border: 4rpx solid var(--line-strong);
+  border-radius: 24rpx;
+  background: var(--surface);
+  box-shadow: 0 6rpx 0 var(--line-strong);
+  color: var(--ink-2);
+  font-size: 28rpx;
+  font-weight: 900;
+  line-height: 80rpx;
+}
+.kids-bar {
+  flex: 1;
+  height: 36rpx;
+  border-radius: 999rpx;
+  background: #f0e2c6;
   overflow: hidden;
 }
-.listen-card .eyebrow {
-  letter-spacing: 1rpx;
-  color: #647152;
+.kids-bar view {
+  height: 100%;
+  border-radius: 999rpx;
+  background: var(--success);
+  box-shadow: inset 0 -8rpx 0 rgba(0, 0, 0, 0.08);
+  transition: width 0.3s;
+}
+.kids-count {
+  font-family: var(--font-display);
+  font-size: 30rpx;
+  font-weight: 700;
+}
+
+/* ---------- 舞台 ---------- */
+.listen-card {
+  position: relative;
+  margin-top: 24rpx;
+  padding: 12rpx 0 16rpx;
+  text-align: center;
+  overflow: hidden;
 }
 .record-player {
   position: relative;
-  width: 268rpx;
-  height: 268rpx;
-  margin: 24rpx auto 26rpx;
-  border-radius: 50%;
-  background: #30392d;
-  box-shadow: 0 12rpx 28rpx #394d2420;
   display: flex;
   align-items: center;
   justify-content: center;
+  margin: 0 auto;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
 }
-.record-ring {
-  position: absolute;
-  border: 2rpx solid #58604c;
-  border-radius: 50%;
-  opacity: 0.6;
+.practice .record-player[disabled] {
+  background: transparent;
 }
-.ring-one {
-  inset: 16rpx;
+.sound-bars view {
+  border-radius: 10rpx;
 }
-.ring-two {
-  inset: 30rpx;
+.is-playing .sound-bars view {
+  animation: wave 0.85s ease-in-out infinite;
 }
-.ring-three {
-  inset: 44rpx;
+.is-playing .sound-bars view:nth-child(2) {
+  animation-delay: -0.25s;
 }
-.record-player .listening-symbol {
-  position: relative;
-  background: #f8dc70;
-  width: 144rpx;
-  height: 144rpx;
-  margin: 0;
-  border-radius: 50%;
-  gap: 8rpx;
+.is-playing .sound-bars view:nth-child(3) {
+  animation-delay: -0.5s;
 }
-.record-player .listening-symbol view {
-  width: 7rpx;
-  background: #30392d;
-  height: 20rpx;
+.is-playing .sound-bars view:nth-child(4) {
+  animation-delay: -0.1s;
 }
-.record-player .listening-symbol view:nth-child(2),
-.record-player .listening-symbol view:nth-child(4) {
-  height: 38rpx;
+.is-playing .sound-bars view:nth-child(5) {
+  animation-delay: -0.4s;
 }
-.record-player .listening-symbol view:nth-child(3) {
-  height: 54rpx;
+.is-playing .sound-bars view:nth-child(6) {
+  animation-delay: -0.6s;
+}
+.is-playing .sound-bars view:nth-child(7) {
+  animation-delay: -0.2s;
 }
 .listen-title {
-  font-size: 45rpx;
-  font-weight: 700;
+  margin-top: 8rpx;
+  font-size: 44rpx;
+  color: var(--ink);
 }
 .listen-subtitle {
-  margin-top: 10rpx;
+  margin-top: 8rpx;
+  color: var(--ink-2);
+  font-size: 25rpx;
 }
-.primary-controls button {
-  border-radius: 60rpx;
-  background: #252b25;
-  color: #fbe99d;
+.revealed-answer {
+  padding: 24rpx 12rpx 8rpx;
+  color: var(--ink);
+  font-size: 38rpx;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
-.quick-controls {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10rpx;
+.listen-card .badge {
+  margin-top: 12rpx;
 }
-.quick-controls button {
-  padding: 22rpx 4rpx;
-  border-radius: 22rpx;
+
+/* 暖阳：橙色大圆 + 外圈波纹 + 浮动色块 */
+.stage-std {
+  width: 380rpx !important;
+  min-width: 380rpx;
+  height: 380rpx;
+  margin: 36rpx auto 40rpx !important;
+  border-radius: 50%;
+}
+.sun-core {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14rpx;
+  width: 360rpx;
+  height: 360rpx;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 16rpx 0 var(--accent-strong);
+}
+.sun-core view {
+  width: 18rpx;
+  height: 60rpx;
+  background: #fff;
+}
+.sun-core view:nth-child(2) {
+  height: 112rpx;
+}
+.sun-core view:nth-child(3) {
+  height: 152rpx;
+}
+.sun-core view:nth-child(4) {
+  height: 96rpx;
+}
+.sun-core view:nth-child(5) {
+  height: 128rpx;
+}
+.sun-core view:nth-child(6) {
+  height: 68rpx;
+}
+.ripple {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 380rpx;
+  height: 380rpx;
+  box-sizing: border-box;
+  border: 6rpx solid var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+}
+.is-playing .ripple {
+  animation: ripple 2.4s ease-out infinite;
+}
+.is-playing .ripple-late {
+  animation-delay: 1.2s;
+}
+.shape {
+  position: absolute;
+  z-index: 0;
+}
+.shape-1 {
+  left: 40rpx;
+  top: 70rpx;
+  width: 80rpx;
+  height: 80rpx;
+  border-radius: 50%;
+  background: var(--highlight);
+}
+.shape-2 {
+  right: 50rpx;
+  top: 110rpx;
+  width: 92rpx;
+  height: 46rpx;
+  border-radius: 92rpx 92rpx 0 0;
+  background: var(--success);
+}
+.shape-3 {
+  right: 96rpx;
+  top: 360rpx;
+  width: 36rpx;
+  height: 36rpx;
+  border-radius: 50%;
+  background: var(--blue);
+  animation-delay: 0.5s;
+}
+.shape-4 {
+  left: 80rpx;
+  top: 330rpx;
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 16rpx;
+  background: var(--pink);
+}
+.theme-std .record-player,
+.theme-std .listen-title,
+.theme-std .listen-subtitle {
+  position: relative;
+  z-index: 1;
+}
+
+/* 小学：白卡片里戴耳机的小听 + 彩色声波 */
+.theme-kids .listen-card {
+  margin-top: 28rpx;
+  padding: 28rpx 28rpx 32rpx;
+  border: var(--card-border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+}
+.stage-tag {
+  display: inline-block;
+  padding: 6rpx 24rpx;
+  border-radius: 999rpx;
+  background: var(--surface-2);
   font-size: 24rpx;
+  font-weight: 700;
 }
-@media (max-width: 360px) {
-  .quick-controls {
-    grid-template-columns: 1fr 1fr;
-  }
+.stage-kids {
+  width: 380rpx !important;
+  min-width: 380rpx;
+  height: 340rpx;
+  margin: 12rpx auto 0 !important;
+  border-radius: 0;
 }
-.practice {
-  padding-bottom: calc(200rpx + env(safe-area-inset-bottom));
+.stage-kids .ring {
+  position: absolute;
+  left: 20rpx;
+  top: 10rpx;
+  width: 340rpx;
+  height: 340rpx;
+  box-sizing: border-box;
+  border: 6rpx solid var(--blue);
+  border-radius: 50%;
+  opacity: 0;
 }
-.practice .record-player {
-  width: 228rpx !important;
-  min-width: 228rpx;
-  height: 228rpx;
-  min-height: 228rpx;
-  margin: 18rpx auto 24rpx !important;
-  padding: 0;
+.stage-kids .ring-late {
+  border-color: var(--pink);
 }
-.record-player .listening-symbol {
-  width: 126rpx;
-  height: 126rpx;
+.is-playing .stage-kids .ring {
+  animation: ripple 2s ease-out infinite;
 }
-.listen-card {
-  margin-top: 20rpx;
-  padding: 24rpx 24rpx 30rpx;
+.is-playing .stage-kids .ring-late {
+  animation-delay: 1s;
 }
-.listen-title {
+.stage-mascot {
+  position: relative;
+  z-index: 2;
+  width: 300rpx;
+  height: 300rpx;
+}
+.music-note {
+  position: absolute;
+  z-index: 3;
   font-size: 40rpx;
 }
+.note-a {
+  left: 0;
+  top: 20rpx;
+}
+.note-b {
+  right: 8rpx;
+  top: 80rpx;
+}
+.is-playing .music-note {
+  animation: bob 1.8s ease-in-out infinite;
+}
+.is-playing .note-b {
+  animation-delay: 0.6s;
+}
+.theme-kids .listen-title {
+  font-size: 46rpx;
+}
+.eq {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  height: 60rpx;
+  margin-top: 20rpx;
+}
+.eq view {
+  width: 12rpx;
+  height: 24rpx;
+  background: var(--blue);
+}
+.eq view:nth-child(even) {
+  background: var(--pink);
+}
+.eq view:nth-child(2) {
+  height: 48rpx;
+}
+.eq view:nth-child(3) {
+  height: 60rpx;
+}
+.eq view:nth-child(4) {
+  height: 40rpx;
+}
+.eq view:nth-child(5) {
+  height: 56rpx;
+}
+.eq view:nth-child(6) {
+  height: 32rpx;
+}
+.eq view:nth-child(7) {
+  height: 20rpx;
+}
+
+/* 中学：虚线轨道 + 蓝色声波方块 + 贴纸 */
+.stage-teen {
+  width: 440rpx !important;
+  min-width: 440rpx;
+  height: 440rpx;
+  margin: 8rpx auto 0 !important;
+  border-radius: 50%;
+}
+.orb-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 440rpx;
+  height: 440rpx;
+  box-sizing: border-box;
+  border: 4rpx dashed #3a3c4c;
+  border-radius: 50%;
+}
+.is-playing .orb-ring {
+  animation: orb-spin 18s linear infinite;
+}
+.orb-glow {
+  position: absolute;
+  left: 44rpx;
+  top: 44rpx;
+  width: 352rpx;
+  height: 352rpx;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(61, 90, 254, 0.55),
+    rgba(61, 90, 254, 0) 70%
+  );
+}
+.orb-core {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  width: 264rpx;
+  height: 264rpx;
+  box-sizing: border-box;
+  border: 6rpx solid #fff;
+  border-radius: 80rpx;
+  background: #3d5afe;
+  box-shadow: 10rpx 10rpx 0 #c7f33d;
+  transform: rotate(-6deg);
+}
+.orb-core view {
+  width: 12rpx;
+  height: 44rpx;
+  background: #c7f33d;
+}
+.orb-core view:nth-child(2) {
+  height: 88rpx;
+}
+.orb-core view:nth-child(3) {
+  height: 120rpx;
+}
+.orb-core view:nth-child(4) {
+  height: 76rpx;
+}
+.orb-core view:nth-child(5) {
+  height: 104rpx;
+}
+.orb-core view:nth-child(6) {
+  height: 52rpx;
+}
+.sticker {
+  position: absolute;
+  z-index: 2;
+  padding: 4rpx 16rpx;
+  border: 4rpx solid #14151f;
+  border-radius: 16rpx;
+  background: #c7f33d;
+  color: #14151f;
+  font-size: 22rpx;
+  font-weight: 900;
+  line-height: 1.5;
+}
+.sticker-a {
+  left: 0;
+  top: 60rpx;
+  transform: rotate(-8deg);
+}
+.sticker-b {
+  right: -8rpx;
+  bottom: 72rpx;
+  background: #fff;
+  transform: rotate(6deg);
+}
+.is-playing .sticker-a {
+  animation: sticker-a 2.4s ease-in-out infinite;
+}
+.is-playing .sticker-b {
+  animation: sticker-b 2.4s ease-in-out infinite 0.8s;
+}
+@keyframes orb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes sticker-a {
+  50% {
+    transform: translateY(-10rpx) rotate(-8deg);
+  }
+}
+@keyframes sticker-b {
+  50% {
+    transform: translateY(-10rpx) rotate(6deg);
+  }
+}
+.theme-teen .listen-title {
+  margin-top: 32rpx;
+  font-size: 48rpx;
+}
+
+/* ---------- 等你写 ---------- */
+/* 等待计时：与朗读共用一张卡，不显示时也占位。 */
+.wait-time {
+  display: inline-block;
+  margin-top: 16rpx;
+  padding: 6rpx 20rpx;
+  border-radius: 999rpx;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 24rpx;
+  font-variant-numeric: tabular-nums;
+}
+.wait-time.is-hidden {
+  visibility: hidden;
+}
+.focus-dark .wait-time {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.78);
+}
+/* 等你写：声波停下、光环收起，形象保持原位。 */
+.is-waiting .sound-bars view {
+  animation: none;
+  opacity: 0.45;
+}
+.is-waiting .ring,
+.is-waiting .ripple,
+.is-waiting .orb-ring,
+.is-waiting .music-note {
+  animation: none;
+  opacity: 0;
+}
+
+/* ---------- 语音对话（听到的话 + 处理结果） ---------- */
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+  margin-top: 28rpx;
+}
+.chat-me {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 20rpx 26rpx;
+  border-radius: 40rpx 40rpx 12rpx 40rpx;
+  background: var(--ink);
+  color: #fff;
+  font-size: 26rpx;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.chat-tag {
+  font-size: 20rpx;
+  opacity: 0.65;
+}
+.chat-reply {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+}
+.chat-avatar {
+  flex-shrink: 0;
+  width: 68rpx;
+  height: 68rpx;
+}
+.chat-bubble {
+  flex: 1;
+  min-width: 0;
+  padding: 26rpx 28rpx;
+  border-radius: 12rpx 48rpx 48rpx 48rpx;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 27rpx;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-bottom: 10rpx;
+  color: var(--accent-ink);
+  font-size: 24rpx;
+  font-weight: 800;
+}
+.chat-dot {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: var(--accent-btn);
+  color: var(--on-accent);
+  font-size: 22rpx;
+  line-height: 44rpx;
+  text-align: center;
+}
+.theme-kids .chat-me {
+  border-radius: 36rpx 36rpx 12rpx 36rpx;
+  background: var(--blue);
+  box-shadow: 0 6rpx 0 #2493dd;
+  font-weight: 600;
+}
+.theme-kids .chat-bubble {
+  border: 4rpx solid var(--line-strong);
+  border-radius: 36rpx 36rpx 36rpx 12rpx;
+  box-shadow: 0 6rpx 0 var(--line-strong);
+}
+.theme-kids .chat-head {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 30rpx;
+}
+.theme-teen .chat-bubble {
+  border: 4rpx solid #14151f;
+  border-radius: 8rpx 36rpx 36rpx 36rpx;
+  box-shadow: 6rpx 6rpx 0 #14151f;
+}
+
+/* ---------- 四个控制按钮 ---------- */
 .quick-controls {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16rpx;
+  margin-top: 28rpx;
+}
+.quick-controls button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  min-width: 0;
+  height: 132rpx;
+  padding: 0 4rpx;
+  border-radius: 40rpx;
+  background: var(--surface);
+  box-shadow: 0 6rpx 0 var(--line);
+  color: var(--ink);
+  font-size: 24rpx;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.quick-controls button[disabled] {
+  opacity: 0.45;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: none;
+}
+.tool-icon {
+  width: 40rpx;
+  height: 40rpx;
+}
+.tool-emoji {
+  font-size: 44rpx;
+  line-height: 1.1;
+}
+.quick-controls .mark-control {
+  color: var(--danger-ink);
 }
 .quick-controls .marked-control {
-  color: #556b3b;
-  background: #e1ead4;
-  border-color: #b4c798;
+  background: var(--danger-soft);
 }
-.practice-dock .primary-controls {
-  display: flex;
-  gap: 16rpx;
-  margin-top: 0;
-  align-items: stretch;
+.theme-kids .quick-controls button {
+  height: 140rpx;
+  border: 4rpx solid var(--line-strong);
+  border-radius: 36rpx;
+  box-shadow: 0 8rpx 0 var(--line-strong);
+  font-weight: 700;
 }
-.practice-dock .primary-controls button {
-  margin: 0;
-  padding: 24rpx 16rpx;
-  border-radius: 28rpx;
-  font-size: 28rpx;
+.theme-kids .quick-controls .mark-control {
+  border-color: #ffc6dd;
+  background: #fff0f6;
+  box-shadow: 0 8rpx 0 #ffc6dd;
+  color: #c2336d;
 }
-.practice-dock .replay-control {
-  width: 200rpx !important;
-  min-width: 0;
-  flex-shrink: 0;
-  background: #f2f1e6;
-  color: #252b25;
-  font-size: 26rpx !important;
+.theme-kids .quick-controls .marked-control {
+  background: #ffd9e8;
 }
-.practice-dock .primary[disabled] {
-  background: #e9ebe3;
-  color: #898c7f;
+.theme-teen .quick-controls button {
+  height: 128rpx;
+  border: 3rpx solid #14151f;
+  border-radius: 32rpx;
+  box-shadow: 4rpx 4rpx 0 #14151f;
+  font-weight: 700;
 }
-@media (max-width: 360px) {
-  .practice-dock .replay-control {
-    width: 174rpx !important;
-  }
-  .practice-dock .primary-controls button {
-    font-size: 27rpx;
-  }
-  .practice .record-player {
-    width: 208rpx !important;
-    min-width: 208rpx;
-    height: 208rpx;
-    min-height: 208rpx;
-  }
-  .listen-title {
-    font-size: 38rpx;
-  }
+.theme-teen .quick-controls .mark-control {
+  border-color: var(--danger);
 }
 
-@media (max-width: 360px) {
-  .quick-controls button,
-  .listen-subtitle,
-  .voice-control .mini {
-    font-size: 28rpx;
-  }
-}
-
+/* ---------- 语音控制 ---------- */
 .voice-control {
   margin-top: 24rpx;
   padding: 24rpx 26rpx;
@@ -258,62 +719,63 @@
   font-size: 30rpx;
 }
 .mic-indicator {
-  width: 54rpx;
-  height: 54rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5rpx;
-  background: #edeedf;
-  border-radius: 18rpx;
   flex-shrink: 0;
+  gap: 5rpx;
+  width: 54rpx;
+  height: 54rpx;
+  border-radius: 18rpx;
+  background: var(--line);
 }
 .mic-indicator view {
   width: 5rpx;
   height: 15rpx;
   border-radius: 4rpx;
-  background: #8c9380;
+  background: var(--muted);
 }
 .mic-indicator view:nth-child(2) {
   height: 28rpx;
 }
 .mic-indicator.is-listening {
-  background: #f8df78;
+  background: var(--success-soft);
 }
 .is-listening view {
-  background: #394d30;
+  background: var(--success-ink);
   animation: listening 0.9s ease-in-out infinite alternate;
 }
 .is-listening view:nth-child(2) {
   animation-delay: -0.3s;
 }
+@keyframes listening {
+  from {
+    transform: scaleY(0.55);
+  }
+  to {
+    transform: scaleY(1.1);
+  }
+}
 .voice-status {
   margin-top: 14rpx;
+  color: var(--ink-2);
   font-size: 27rpx;
-  color: #556247;
 }
 .voice-examples {
   display: flex;
-  gap: 8rpx;
   flex-wrap: wrap;
+  gap: 8rpx;
   margin-top: 18rpx;
 }
 .voice-examples text {
-  background: #f5f4ea;
-  color: #747363;
-  padding: 8rpx 12rpx;
-  border-radius: 12rpx;
+  padding: 8rpx 14rpx;
+  border-radius: 999rpx;
+  background: var(--surface-2);
+  color: var(--ink-2);
   font-size: 24rpx;
 }
-.voice-receipt {
-  padding: 16rpx 18rpx;
-  margin-top: 18rpx;
-  background: #f5f2df;
-  border-radius: 16rpx;
-  font-size: 26rpx;
-  overflow-wrap: anywhere;
-}
 .voice-help-toggle {
+  justify-content: flex-start;
   margin-top: 6rpx;
   padding-left: 0;
   text-align: left;
@@ -321,15 +783,223 @@
 .voice-help {
   line-height: 1.8;
 }
+.theme-kids .voice-control {
+  border: 4rpx solid #bfe5ff;
+  border-radius: 36rpx;
+  background: var(--blue-soft);
+  box-shadow: none;
+}
+.theme-kids .mic-indicator {
+  border-radius: 24rpx;
+  background: var(--blue);
+  box-shadow: 0 6rpx 0 #2493dd;
+}
+.theme-kids .mic-indicator view {
+  background: #fff;
+}
+.theme-kids .voice-examples text {
+  background: #fff;
+}
+.theme-teen .mic-indicator.is-listening {
+  background: #c7f33d;
+}
+.theme-teen .is-listening view {
+  background: #14151f;
+}
+
+/* ---------- 底部按钮 ---------- */
+.practice-dock {
+  border-top: 0;
+  background: var(--paper);
+}
+.practice-dock .primary-controls {
+  display: flex;
+  align-items: stretch;
+  gap: 20rpx;
+}
+.practice-dock .primary-controls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  min-height: 108rpx;
+  padding: 0 20rpx;
+  font-size: 30rpx;
+  font-weight: 800;
+}
+.practice-dock .side-control {
+  flex-shrink: 0;
+  width: 200rpx !important;
+}
+.practice-dock button.primary[disabled] {
+  background: var(--line);
+  color: var(--muted-2);
+}
+.theme-kids.practice-dock .primary-controls button {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 32rpx;
+}
+.theme-kids.practice-dock .side-control {
+  width: 220rpx !important;
+}
+
+/* ---------- 中学深色专注模式（朗读中） ---------- */
+.theme-teen .seg.d {
+  background: #14151f;
+}
+.theme-teen .seg.n {
+  background: #c7f33d;
+}
+.theme-teen .seg.m {
+  background: var(--danger);
+}
+.theme-teen .seg {
+  height: 12rpx;
+}
+.focus-dark .progress-count {
+  color: #b5b8c9;
+}
+.focus-dark .count-now,
+.focus-dark .listen-title,
+.focus-dark .revealed-answer {
+  color: #fff;
+}
+.focus-dark .listen-subtitle {
+  color: #9a9db0;
+}
+.focus-dark .end-button {
+  border: 3rpx solid #4a4c5e;
+  background: transparent;
+  color: #d0d2de;
+}
+.focus-dark .combo-tag {
+  border-color: #4a4c5e;
+  color: #b5b8c9;
+}
+.focus-dark .combo-tag.on {
+  border-color: #c7f33d;
+  color: #14151f;
+}
+.focus-dark .seg {
+  background: #2c2e3d;
+}
+.focus-dark .seg.d {
+  background: #fff;
+}
+.focus-dark .seg.n {
+  background: #c7f33d;
+}
+.focus-dark .seg.m {
+  background: var(--danger);
+}
+.focus-dark .quick-controls button {
+  border: 3rpx solid #34364a;
+  background: #1f2130;
+  box-shadow: none;
+  color: #e4e6ef;
+}
+.focus-dark .quick-controls .mark-control {
+  border-color: var(--danger);
+  color: #ff8a8e;
+}
+.focus-dark .quick-controls .marked-control {
+  background: #3a2026;
+}
+.focus-dark .voice-control {
+  border: 3rpx solid #34364a;
+  background: #1f2130;
+  box-shadow: none;
+}
+.focus-dark .voice-control .section-title {
+  color: #fff;
+}
+.focus-dark .voice-status,
+.focus-dark .voice-help {
+  color: #b5b8c9;
+}
+.focus-dark .voice-examples text,
+.focus-dark .mic-indicator {
+  background: #2c2e3d;
+  color: #b5b8c9;
+}
+.focus-dark .mic-indicator.is-listening {
+  background: #c7f33d;
+}
+.focus-dark .voice-control .plain {
+  color: #c7f33d;
+}
+.focus-dark .chat-me {
+  background: #2c2e3d;
+}
+.focus-dark.practice-dock {
+  background: #14151f;
+}
+.focus-dark .btn-ghost {
+  border: 3rpx solid #fff;
+  background: transparent;
+  box-shadow: 6rpx 6rpx 0 #fff;
+  color: #fff;
+}
+.focus-dark.practice-dock button.primary[disabled] {
+  border-color: #3a3c4c;
+  background: #3a3c4c;
+  color: #8c8fa3;
+}
+
+@media (max-width: 360px) {
+  .quick-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+  .quick-controls button,
+  .listen-subtitle,
+  .voice-status,
+  .voice-help,
+  .voice-examples text,
+  .voice-control .mini {
+    font-size: 28rpx;
+  }
+  .practice-dock .side-control {
+    width: 174rpx !important;
+  }
+  .practice-dock .primary-controls button {
+    font-size: 27rpx;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  .is-playing .sound-bars view,
+  .is-playing .ripple,
+  .is-playing .stage-kids .ring,
+  .is-playing .note,
+  .is-playing .orb-ring,
+  .is-playing .sticker-a,
+  .is-playing .sticker-b,
   .is-listening view {
     animation: none;
   }
-}
-@media (max-width: 360px) {
-  .voice-status,
-  .voice-help,
-  .voice-examples text {
-    font-size: 28rpx;
+  .is-playing .ripple,
+  .is-playing .stage-kids .ring {
+    opacity: 0.35;
   }
+  .kids-bar view {
+    transition: none;
+  }
+}
+.voice-intro {
+  margin-top: 16rpx;
+}
+.voice-intro-text {
+  color: var(--ink-2);
+  font-size: 26rpx;
+  line-height: 1.6;
+}
+.voice-intro-actions {
+  gap: 16rpx;
+  margin-top: 20rpx;
+}
+.voice-intro-actions button {
+  min-height: 44px;
+}
+.focus-dark .voice-intro-text {
+  color: #c9ccda;
 }

@@ -1,11 +1,11 @@
-<view class="page with-actions result {{undoLabel ? 'with-undo' : ''}}">
-  <view class="page-header"
-    ><view class="eyebrow">最后一步 · 核对答案</view
-    ><view class="page-title">核对这次听写</view
-    ><view class="page-description"
-      >对照纸上的答案，按自己的节奏核对。</view
-    ></view
-  >
+<page-meta
+  page-style="{{themeStyle}}"
+  background-color="{{themeBackground}}"
+  root-background-color="{{themeBackground}}"
+/>
+<view
+  class="page with-actions result theme-{{theme}} {{undoLabel ? 'with-undo' : ''}}"
+>
   <view wx:if="{{loading}}" class="card state-panel"
     ><view class="loading-indicator"></view>正在读取听写记录…</view
   >
@@ -21,45 +21,102 @@
     </button></view
   >
   <block wx:if="{{!loading && total}}">
-    <view class="result-overview"
-      ><view class="result-star" aria-hidden="true">✦</view
-      ><view class="between"
-        ><view
-          ><view class="score-caption"
-            >{{confirmed ? '已核对部分的正确率' : '等你核对'}}</view
-          ><view class="big-score">{{accuracy}}</view></view
-        ><view class="overview-detail"
-          ><view class="review-count"
-            >{{confirmed}}<text> / {{total}} 项</text></view
-          ><view>正确 {{correct}} · 需复习 {{wrong}}</view></view
+    <view wx:if="{{theme === 'kids'}}" class="score-card kids-score">
+      <view wx:if="{{stamp}}" class="stamp" aria-hidden="true">{{stamp}}</view>
+      <image
+        class="score-mascot bob"
+        src="/assets/mascot-kids-happy.png"
+        mode="aspectFit"
+        aria-hidden="true"
+      />
+      <view
+        class="stars-row"
+        aria-label="{{confirmed ? '得到 ' + stars + ' 颗星' : '还没有核对'}}"
+        ><text class="{{stars >= 1 ? '' : 'dim'}}">⭐</text
+        ><text class="{{stars >= 2 ? '' : 'dim'}}">⭐</text
+        ><text class="{{stars >= 3 ? '' : 'dim'}}">⭐</text></view
+      >
+      <view class="score-title display"
+        >{{confirmed ? '写对了 ' + correct + ' 个！' : '来对答案吧'}}</view
+      >
+      <view class="score-rate"
+        >{{confirmed ? '已对完的里面，正确率 ' : '对完就能看到星星'}}<text
+          wx:if="{{confirmed}}"
+          >{{accuracy}}</text
         ></view
-      ><view class="review-progress"
-        ><progress
-          percent="{{confirmed / total * 100}}"
-          stroke-width="4"
-          activeColor="#252b25"
-          backgroundColor="#e7dfbb"
-          border-radius="4"
-        /><view class="small"
-          >{{remaining ? '还有 ' + remaining + ' 项没有核对' : pending ?
-          '全部核对好了，保存后就完成了' : '核查结果已保存'}}</view
-        ></view
-      ></view
+      >
+      <view class="score-counts"
+        ><text class="count-correct">✓ 对 {{correct}}</text
+        ><text class="count-wrong">✗ 错 {{wrong}}</text
+        ><text class="count-pending">? {{copy.pendingLabel}} {{remaining}}</text></view
+      >
+    </view>
+    <view wx:else class="score-card ring-score">
+      <view wx:if="{{theme === 'teen' && longestRun >= 2}}" class="run-sticker"
+        >最长连对 {{longestRun}}</view
+      >
+      <view wx:if="{{theme === 'std'}}" class="score-confetti" aria-hidden="true"
+        ><view></view><view></view><view></view
+      ></view>
+      <view class="score-ring" aria-hidden="true">
+        <view
+          class="ring-canvas"
+          style="background-image: url('{{ringImage}}')"
+        ></view>
+        <view class="ring-center"
+          ><text class="ring-value">{{accuracy}}</text
+          ><text class="ring-label">{{theme === 'teen' ? '已核对正确率' :
+            '正确率'}}</text></view
+        >
+      </view>
+      <view class="score-body">
+        <view class="score-title display"
+          >已核对 {{confirmed}} / {{total}}</view
+        >
+        <view wx:if="{{theme === 'teen'}}" class="score-tags"
+          ><text class="tag-correct">对 {{correct}}</text
+          ><text class="tag-wrong">错 {{wrong}}</text
+          ><text class="tag-pending">待核对 {{remaining}}</text></view
+        >
+        <view wx:else class="score-legend"
+          ><view><text class="dot dot-correct"></text>正确 <text
+              class="legend-value"
+              >{{correct}}</text
+            ></view
+          ><view><text class="dot dot-wrong"></text>错误 <text
+              class="legend-value"
+              >{{wrong}}</text
+            ></view
+          ><view><text class="dot dot-pending"></text>待核对 <text
+              class="legend-value"
+              >{{remaining}}</text
+            ></view
+          ></view
+        >
+      </view>
+    </view>
+    <view class="score-status small"
+      >{{remaining ? '还有 ' + remaining + ' 项没有核对' : pending ?
+      '全部核对好了，保存后就完成了' : '核对结果已保存'}}</view
     >
     <view class="photo-review {{photo ? 'has-photo' : ''}}"
-      ><view class="between"
+      ><view class="scan-row"
+        ><view class="scan-icon" aria-hidden="true"
+          ><text wx:if="{{theme === 'kids'}}">📸</text
+          ><image
+            wx:else
+            src="/assets/camera{{theme === 'teen' ? '-active' : '-blue'}}.png"
+            mode="aspectFit" /></view
         ><view class="grow"
-          ><view class="section-title">用照片辅助核查</view
-          ><view class="small muted">可选 · 识别后由你确认</view></view
+          ><view class="scan-title">{{copy.scanTitle}}</view
+          ><view class="scan-note">{{copy.scanNote}}</view></view
         ><button
-          class="mini"
+          class="scan-go"
           bindtap="choose"
           disabled="{{busy}}"
           hover-class="tap-feedback"
         >
-          <image class="ui-icon" src="/assets/camera-active.png" /><text
-            >{{photo ? '换照片' : '选照片'}}</text
-          >
+          {{photo ? copy.scanChange : copy.scanGo}}
         </button></view
       ><image
         wx:if="{{photo}}"
@@ -83,42 +140,39 @@
     <view wx:if="{{taskError}}" class="note error">{{taskError}}</view
     ><view wx:if="{{message}}" class="note info">{{message}}</view>
     <view id="review-list" class="review-toolbar"
-      ><view class="between review-heading">
-        <view class="section-title">答案清单</view>
-        <button
-          class="plain mini"
-          bindtap="toggleRules"
-          aria-expanded="{{showRules}}"
-          hover-class="tap-feedback"
-        >
-          核查规则 {{showRules ? '−' : '＋'}}
-        </button>
-      </view>
-      <view class="segmented"
+      ><view class="filter-row"
         ><button
           data-filter="pending"
           bindtap="filter"
           aria-pressed="{{reviewFilter === 'pending'}}"
-          class="{{reviewFilter === 'pending' ? 'active' : ''}}"
+          class="filter-chip {{reviewFilter === 'pending' ? 'active' : ''}}"
           hover-class="tap-feedback"
         >
-          未核对 {{remaining}}</button
+          {{copy.filterPending}} {{remaining}}</button
         ><button
           data-filter="wrong"
           bindtap="filter"
           aria-pressed="{{reviewFilter === 'wrong'}}"
-          class="{{reviewFilter === 'wrong' ? 'active' : ''}}"
+          class="filter-chip {{reviewFilter === 'wrong' ? 'active' : ''}}"
           hover-class="tap-feedback"
         >
-          需复习 {{wrong}}</button
+          {{copy.filterWrong}} {{wrong}}</button
         ><button
           data-filter="all"
           bindtap="filter"
           aria-pressed="{{reviewFilter === 'all'}}"
-          class="{{reviewFilter === 'all' ? 'active' : ''}}"
+          class="filter-chip {{reviewFilter === 'all' ? 'active' : ''}}"
           hover-class="tap-feedback"
         >
-          全部 {{total}}
+          {{copy.filterAll}} {{total}}</button
+        ><button
+          class="filter-chip rules-chip {{showRules ? 'open' : ''}}"
+          bindtap="toggleRules"
+          aria-expanded="{{showRules}}"
+          aria-label="核对规则"
+          hover-class="tap-feedback"
+        >
+          {{copy.rules}} {{showRules ? '−' : '＋'}}
         </button></view
       ></view
     >
@@ -138,7 +192,7 @@
         ><text>区分大小写</text
         ><switch
           checked="{{caseSensitive}}"
-          color="#252b25"
+          color="{{themeAccent}}"
           data-rule="caseSensitive"
           bindchange="rules"
           disabled="{{busy}}" /></view
@@ -146,7 +200,7 @@
         ><text>严格比较标点</text
         ><switch
           checked="{{punctuation}}"
-          color="#252b25"
+          color="{{themeAccent}}"
           data-rule="punctuation"
           bindchange="rules"
           disabled="{{busy}}" /></view
@@ -165,14 +219,11 @@
       </button></view
     >
     <view wx:if="{{rows.length}}" class="answer-sheet">
-      <view class="sheet-heading"
-        ><text>题号 · 标准答案</text><text>核查结果</text></view
-      >
       <view
         wx:for="{{rows}}"
         wx:key="id"
         id="result-{{item.number}}"
-        class="result-item {{item.confirmed ? (item.status === '正确' ? 'is-correct' : 'needs-practice') : 'unconfirmed'}} {{editingIndex === item.number - 1 ? 'is-editing' : ''}}"
+        class="result-item kind-{{item.kind}} {{item.status === '无法辨认' ? 'is-unreadable' : ''}} {{editingIndex === item.number - 1 ? 'is-editing' : ''}}"
       >
         <view class="result-main">
           <view class="result-number" aria-label="第 {{item.number}} 项"
@@ -184,38 +235,90 @@
               >朗读提示：{{item.spoken}}</view
             >
             <view
-              wx:if="{{item.recognized && (!item.confirmed || item.recognized !== item.answer) && editingIndex !== item.number - 1}}"
-              class="recognized-line"
+              wx:if="{{item.kind === 'wrong' && item.recognized && item.recognized !== item.answer && editingIndex !== item.number - 1}}"
+              class="result-note"
+              ><text class="struck">{{item.recognized}}</text
+              ><text class="arrow"> → </text
+              ><text class="fixed">{{item.answer}}</text></view
             >
-              <text class="recognized-label">作答文字</text
-              ><text class="recognized-value">{{item.recognized}}</text>
-            </view>
+            <block wx:elif="{{editingIndex !== item.number - 1}}">
+              <view
+                wx:if="{{item.kind === 'pending' && item.recognized}}"
+                class="recognized-line"
+              >
+                <text class="recognized-label">{{copy.seen}}</text
+                ><text class="recognized-value">{{item.recognized}}</text>
+              </view>
+              <view wx:if="{{item.note}}" class="result-note">{{item.note}}</view>
+            </block>
+          </view>
+          <view
+            wx:if="{{item.kind === 'pending' && editingIndex !== item.number - 1}}"
+            class="quick-assess"
+          >
+            <button
+              class="quick-correct"
+              data-index="{{item.number - 1}}"
+              data-status="correct"
+              bindtap="assess"
+              disabled="{{busy}}"
+              hover-class="tap-feedback"
+              aria-label="第 {{item.number}} 项写对了"
+            >
+              {{copy.quickCorrect}}</button
+            ><button
+              class="quick-wrong"
+              data-index="{{item.number - 1}}"
+              data-status="wrong"
+              bindtap="assess"
+              disabled="{{busy}}"
+              hover-class="tap-feedback"
+              aria-label="第 {{item.number}} 项写错了"
+            >
+              {{copy.quickWrong}}</button
+            ><button
+              class="quick-missing"
+              data-index="{{item.number - 1}}"
+              data-status="missing"
+              bindtap="assess"
+              disabled="{{busy}}"
+              hover-class="tap-feedback"
+              aria-label="第 {{item.number}} 项漏写"
+            >
+              {{copy.quickMissing}}
+            </button>
           </view>
           <button
-            class="result-adjust"
+            wx:elif="{{item.kind !== 'pending'}}"
+            class="result-badge"
             data-index="{{item.number - 1}}"
             bindtap="editRow"
             disabled="{{busy}}"
             hover-class="tap-feedback"
             aria-expanded="{{editingIndex === item.number - 1}}"
-            aria-label="{{editingIndex === item.number - 1 ? '收起' : '调整'}}第 {{item.number}} 项作答与核查结果"
+            aria-label="{{item.status}}，{{editingIndex === item.number - 1 ? '收起' : '调整'}}第 {{item.number}} 项核对结果"
           >
-            <view class="result-status"
-              ><text class="status-symbol"
-                >{{!item.confirmed ? '·' : item.status === '正确' ? '✓' :
-                item.status === '漏写' ? '−' : '×'}}</text
-              >{{item.confirmed ? item.status : '待核对'}}</view
-            >
-            <view class="adjust-label"
-              >{{editingIndex === item.number - 1 ? '收起' : item.confirmed ?
-              '调整' : item.recognized ? '修正文字' : '录入作答'}}<text
-                class="adjust-chevron {{editingIndex === item.number - 1 ? 'is-open' : ''}}"
-              ></text
-            ></view>
+            {{item.kind === 'correct' ? '✓' : item.kind === 'missing' ? '−' :
+            '✕'}}
           </button>
         </view>
+        <button
+          wx:if="{{item.kind === 'pending' || editingIndex === item.number - 1}}"
+          class="row-link"
+          data-index="{{item.number - 1}}"
+          bindtap="editRow"
+          disabled="{{busy}}"
+          hover-class="tap-feedback"
+          aria-expanded="{{editingIndex === item.number - 1}}"
+          aria-label="{{editingIndex === item.number - 1 ? '收起' : '调整'}}第 {{item.number}} 项作答与核对结果"
+        >
+          {{editingIndex === item.number - 1 ? '收起' : item.recognized ?
+          '修正文字' : '录入作答'}}<text
+            class="adjust-chevron {{editingIndex === item.number - 1 ? 'is-open' : ''}}"
+          ></text>
+        </button>
         <view
-          wx:if="{{!item.confirmed || editingIndex === item.number - 1}}"
+          wx:if="{{editingIndex === item.number - 1}}"
           class="assessment-actions"
         >
           <button
@@ -279,7 +382,7 @@
               ><checkbox
                 value="confirmed"
                 checked="{{item.confirmed}}"
-                color="#252b25"
+                color="{{themeAccent}}"
                 disabled="{{busy}}"
               />已核对作答文字与题号</label
             ></checkbox-group
@@ -309,18 +412,9 @@
         处理云端版本冲突
       </button></view
     >
-    <button
-      wx:if="{{wrong}}"
-      class="secondary again"
-      bindtap="practiceAgain"
-      disabled="{{busy}}"
-      hover-class="tap-feedback"
-    >
-      只复习这次的 {{wrong}} 个错词 →
-    </button>
   </block>
 </view>
-<view wx:if="{{total && !loading}}" class="sticky-actions"
+<view wx:if="{{total && !loading}}" class="sticky-actions theme-{{theme}}"
   ><view class="sticky-inner">
     <view
       wx:if="{{undoLabel}}"
@@ -337,12 +431,40 @@
         撤销
       </button>
     </view>
-    <view class="between"
+    <view wx:if="{{wrong}}" class="dock-row"
+      ><button
+        wx:if="{{!remaining}}"
+        class="btn-ghost dock-save"
+        bindtap="done"
+        disabled="{{busy}}"
+        loading="{{saving}}"
+        hover-class="tap-feedback"
+      >
+        {{saving ? '保存中…' : pending ? copy.save : '返回'}}</button
+      ><button
+        wx:else
+        class="btn-ghost dock-save"
+        bindtap="save"
+        disabled="{{busy || (!pending && !syncError)}}"
+        loading="{{saving}}"
+        hover-class="tap-feedback"
+      >
+        {{saving ? '保存中…' : copy.save}}</button
+      ><button
+        class="{{theme === 'std' ? 'primary' : 'btn-danger'}} dock-review"
+        bindtap="practiceAgain"
+        disabled="{{busy}}"
+        hover-class="tap-feedback"
+      >
+        {{reviewLabel}}
+      </button></view
+    >
+    <view wx:else class="between"
       ><view class="grow"
         ><view class="action-count">已核对 {{confirmed}} / {{total}} 项</view
         ><view class="small muted"
           >{{syncError ? '同步未完成，可重试' : pending ? '修改已留在本机' :
-          confirmed ? '核查结果已保存' : '可以先核对一部分'}}</view
+          confirmed ? '核对结果已保存' : '可以先核对一部分'}}</view
         ></view
       ><button
         wx:if="{{!remaining}}"
@@ -354,14 +476,22 @@
       >
         {{saving ? '保存中…' : pending ? '保存并完成' : '返回练习本'}}</button
       ><button
-        wx:else
+        wx:elif="{{pending || syncError}}"
         class="primary"
         bindtap="save"
-        disabled="{{busy || (!pending && !syncError)}}"
+        disabled="{{busy}}"
         loading="{{saving}}"
         hover-class="tap-feedback"
       >
-        {{saving ? '保存中…' : '保存进度'}}
+        {{saving ? '保存中…' : '保存进度'}}</button
+      ><button
+        wx:else
+        class="btn-ghost"
+        bindtap="done"
+        disabled="{{busy}}"
+        hover-class="tap-feedback"
+      >
+        稍后核对，回练习本
       </button></view
     ></view
   ></view

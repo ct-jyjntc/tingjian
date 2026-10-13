@@ -1,19 +1,12 @@
+<page-meta
+  page-style="{{themeStyle}}"
+  background-color="{{themeBackground}}"
+  root-background-color="{{themeBackground}}"
+/>
 <view
-  class="page tab-page library {{loggedIn && tab === 'wrong' && (wrong.length || removedWord) ? 'with-actions' : ''}}"
+  class="page tab-page library theme-{{theme}} {{loggedIn && tab === 'wrong' && (wrong.length || removedWord) ? 'with-actions' : ''}} {{removedWord ? 'with-undo' : ''}}"
 >
-  <view class="library-cover"
-    ><view class="page-header"
-      ><view class="eyebrow">练过的，都在这里</view
-      ><view class="page-title">我的练习本</view
-      ><view class="page-description">练习有记录，进步看得见。</view></view
-    >
-    <view class="shelf-art" aria-hidden="true"
-      ><view class="shelf-book back">听</view
-      ><view class="shelf-book front"
-        ><text>练习本</text><view></view><view></view></view
-      ><view class="shelf-spark">✦</view></view
-    ></view
-  >
+  <view wx:if="{{theme === 'kids'}}" class="kids-title display">我的练习本</view>
   <view wx:if="{{error && (history.length || wrong.length)}}" class="note error"
     ><view>{{error}}</view
     ><button class="plain mini" bindtap="refresh">重试刷新</button></view
@@ -27,7 +20,7 @@
       bindtap="tab"
       aria-pressed="{{tab === 'history'}}"
     >
-      听写记录{{loggedIn && !loading && !error ? ' · ' + history.length : ''}}</button
+      {{copy.historyTab}}{{loggedIn && !loading && !error ? ' ' + history.length : ''}}</button
     ><button
       hover-class="tap-feedback"
       hover-stay-time="80"
@@ -36,11 +29,16 @@
       bindtap="tab"
       aria-pressed="{{tab === 'wrong'}}"
     >
-      错词本{{loggedIn && !loading && !error ? ' · ' + wrong.length : ''}}
+      {{copy.wrongTab}}{{loggedIn && !loading && !error ? ' ' + wrong.length : ''}}
     </button></view
   >
   <view wx:if="{{!loggedIn}}" class="card empty"
-    ><view class="empty-symbol">听</view
+    ><image
+      wx:if="{{theme === 'kids'}}"
+      class="empty-mascot bob"
+      src="/assets/mascot-kids-happy.png"
+      mode="aspectFit"
+      aria-hidden="true" /><view wx:else class="empty-symbol">听</view
     ><view class="empty-title">登录后，练习会留在这里</view
     ><view>清单、记录和错词，归在同一个账号下。</view
     ><button
@@ -49,7 +47,7 @@
       class="primary login-button"
       bindtap="login"
     >
-      微信登录
+      去登录
     </button></view
   >
   <view wx:elif="{{loading}}" class="card state-panel"
@@ -71,9 +69,14 @@
   >
   <block wx:elif="{{tab === 'history'}}">
     <view wx:if="{{!history.length}}" class="card empty"
-      ><view class="empty-symbol">＋</view
+      ><image
+        wx:if="{{theme === 'kids'}}"
+        class="empty-mascot bob"
+        src="/assets/mascot-kids-write.png"
+        mode="aspectFit"
+        aria-hidden="true" /><view wx:else class="empty-symbol">＋</view
       ><view class="empty-title">从第一次听写开始</view
-      ><view>完成练习后，在这里拍照核查答案。</view
+      ><view>完成练习后，在这里拍照核对答案。</view
       ><button
         hover-class="tap-feedback"
         hover-stay-time="80"
@@ -91,20 +94,18 @@
         data-key="{{item.key}}"
         bindtap="open"
       >
-        <view
-          class="history-cover {{index % 2 ? 'sage' : 'yellow'}}"
-          aria-hidden="true"
+        <view class="history-cover c{{index % 3 + 1}}" aria-hidden="true"
           ><text>听写</text><view class="cover-lines"></view
           ><text class="cover-count">{{item.count}}<text>项</text></text></view
         ><view class="grow"
           ><view class="small muted">{{item.date}}</view
           ><view class="history-title">{{item.title}}</view
           ><view class="small muted"
-            >{{item.count}} 项 · 听写已确认 {{item.confirmedCount}} 项</view
+            >{{item.count}} 项 · 已听写 {{item.confirmedCount}} 项</view
           ></view
         ><text class="history-arrow" aria-hidden="true">↗</text></button
       ><view class="history-footer"
-        ><text class="small muted">查看答案与核查结果</text
+        ><text class="small muted">查看答案与核对结果</text
         ><button
           hover-class="tap-feedback"
           hover-stay-time="80"
@@ -121,9 +122,11 @@
   </block>
   <block wx:else>
     <view class="between selection-toolbar"
-      ><view class="small muted"
-        >已选 {{selectedCount}} / {{wrong.length}} 个词</view
+      ><view class="small muted lead"
+        >{{wrong.length ? copy.lead + ' · 已选 ' + selectedCount + ' / ' +
+        wrong.length : copy.lead}}</view
       ><button
+        wx:if="{{wrong.length}}"
         class="plain mini"
         bindtap="selectAll"
         disabled="{{busy}}"
@@ -133,43 +136,115 @@
       </button></view
     >
     <view wx:if="{{!wrong.length}}" class="card empty"
-      ><view class="empty-symbol">✓</view
-      ><view class="empty-title">暂时没有待复习的错词</view
-      ><view>完成听写并保存核查结果后，错词会自动整理到这里。</view></view
+      ><image
+        wx:if="{{theme === 'kids'}}"
+        class="empty-mascot bob"
+        src="/assets/mascot-kids-happy.png"
+        mode="aspectFit"
+        aria-hidden="true" /><view wx:else class="empty-symbol">✓</view
+      ><view class="empty-title"
+        >{{history.length ? copy.emptyWrong : '还没有错词'}}</view
+      ><view
+        >{{history.length ? '新的错词会在保存核对结果后出现在这里。' :
+        '完成听写并保存核对结果后，错词会自动整理到这里。'}}</view
+      ></view
     >
-    <checkbox-group bindchange="selection"
-      ><view wx:for="{{wrong}}" wx:key="id" class="card wrong-card"
-        ><label class="grow row word-selection"
-          ><checkbox
-            value="{{item.id}}"
-            checked="{{item.selected}}"
-            color="#252b25"
-            disabled="{{busy}}"
-          /><view class="grow"
-            ><view class="wrong-answer">{{item.answer}}</view
-            ><view
-              class="small muted preserve"
-              wx:if="{{item.spoken !== item.answer}}"
-              >提示：{{item.spoken}}</view
-            ></view
-          ></label
-        ><button
+    <!-- 中学：顶部一张记忆卡显示第一个错词，背后叠两张彩卡 -->
+    <view wx:if="{{theme === 'teen' && wrong.length}}" class="deck"
+      ><view class="deck-card back c3" aria-hidden="true"></view
+      ><view class="deck-card back c2" aria-hidden="true"></view
+      ><view class="deck-card front"
+        ><view class="between"
+          ><text class="deck-tag {{wrong[deck].selected ? 'on' : ''}}"
+            >{{wrong[deck].selected ? '已选' : '未选'}}</text
+          ><text class="deck-tag">{{deck + 1}} / {{wrong.length}}</text></view
+        ><view class="deck-word">{{wrong[deck].answer}}</view
+        ><view
+          wx:if="{{wrong[deck].spoken !== wrong[deck].answer}}"
+          class="deck-hint preserve"
+          >提示：{{wrong[deck].spoken}}</view
+        ><view class="deck-actions"
+          ><button
+            wx:if="{{wrong.length > 1}}"
+            hover-class="tap-feedback"
+            class="mini btn-ghost deck-nav"
+            data-step="-1"
+            bindtap="deckMove"
+            aria-label="上一张"
+          >
+            ‹</button
+          ><button
           hover-class="tap-feedback"
           hover-stay-time="80"
-          class="mini secondary"
-          data-id="{{item.id}}"
+          class="mini btn-ghost deck-remove"
+          data-id="{{wrong[deck].id}}"
           bindtap="removeWrong"
           disabled="{{busy}}"
         >
-          已记住 ✓
-        </button></view
+          {{copy.remove}}
+        </button
+          ><button
+            wx:if="{{wrong.length > 1}}"
+            hover-class="tap-feedback"
+            class="mini btn-ghost deck-nav"
+            data-step="1"
+            bindtap="deckMove"
+            aria-label="下一张"
+          >
+            ›
+          </button></view
+        ></view
+      ></view
+    >
+    <checkbox-group bindchange="selection"
+      ><view
+        class="{{theme === 'teen' ? 'word-chips' : 'word-grid'}}"
+        role="group"
+        aria-label="选择要复习的词"
+        ><view
+          wx:for="{{wrong}}"
+          wx:key="id"
+          class="word-card c{{theme === 'kids' ? index % 4 + 1 : index % 6 + 1}} {{item.selected ? 'selected' : ''}}"
+          ><label class="word-hit"
+            ><checkbox
+              class="word-check-input"
+              value="{{item.id}}"
+              checked="{{item.selected}}"
+              disabled="{{busy}}"
+              aria-label="{{item.answer}}"
+            /><view class="word-check" aria-hidden="true"
+              >{{item.selected ? '✓' : ''}}</view
+            ><image
+              wx:if="{{theme === 'kids'}}"
+              class="monster"
+              src="/assets/monster-{{index % 4 + 1}}.png"
+              mode="aspectFit"
+              aria-hidden="true"
+            /><view class="wrong-answer">{{item.answer}}</view
+            ><view
+              wx:if="{{theme !== 'teen' && item.spoken !== item.answer}}"
+              class="word-hint preserve"
+              >{{item.spoken}}</view
+            ></label
+          ><button
+            wx:if="{{theme !== 'teen'}}"
+            hover-class="tap-feedback"
+            hover-stay-time="80"
+            class="mini word-remove"
+            data-id="{{item.id}}"
+            bindtap="removeWrong"
+            disabled="{{busy}}"
+          >
+            {{copy.remove}}
+          </button></view
+        ></view
       ></checkbox-group
     >
   </block>
 </view>
 <view
   wx:if="{{loggedIn && !loading && tab === 'wrong' && (wrong.length || removedWord)}}"
-  class="sticky-actions library-actions"
+  class="sticky-actions library-actions theme-{{theme}}"
   ><view class="sticky-inner">
     <view wx:if="{{removedWord}}" class="note success between"
       ><text class="grow">已移出 {{removedWord}}</text
@@ -178,18 +253,20 @@
       </button></view
     >
     <view wx:if="{{wrong.length}}" class="between library-selection-action"
-      ><view class="grow"
-        ><view class="section-title">已选 {{selectedCount}} 个词</view
-        ><view class="small muted">只把选中的词加入复习清单</view></view
+      ><view class="grow review-copy"
+        ><view class="section-title"
+          >{{copy.reviewTitle}} {{selectedCount}} {{copy.unit}}</view
+        ><view class="small muted">{{copy.reviewNote}}</view></view
       ><button
         hover-class="tap-feedback"
         hover-stay-time="80"
-        class="primary"
+        class="{{theme === 'kids' ? 'btn-danger' : 'primary'}} review-button"
         bindtap="review"
         disabled="{{busy || !selectedCount}}"
         loading="{{busy}}"
       >
-        {{selectedCount ? '复习所选 →' : '先选要练的词'}}
+        {{!selectedCount ? copy.reviewEmpty : theme === 'std' ? copy.review + ' ' +
+        selectedCount + ' 个' : copy.review}}
       </button></view
     ></view
   ></view

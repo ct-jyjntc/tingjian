@@ -1,6 +1,7 @@
 import { recordId, type Item, type Settings } from "../shared";
 import { ai } from "./api";
 import { Cancelled, TaskScope } from "./task";
+import { wechatSpeechUrl } from "./speech";
 
 type State = "loading" | "playing" | "idle";
 export class AudioPlayer {
@@ -47,6 +48,16 @@ export class AudioPlayer {
   ) {
     scope.check();
     state("loading");
+    // Free WeChat speech first; the server voice covers anything it cannot do.
+    const url = await wechatSpeechUrl(pronunciation || text, language);
+    scope.check();
+    if (url)
+      try {
+        await this.play(url, settings.speed, scope, state);
+        return;
+      } catch (error) {
+        if (error instanceof Cancelled) throw error;
+      }
     const bytes = await ai<ArrayBuffer>(
       "tts",
       {
@@ -67,7 +78,6 @@ export class AudioPlayer {
       throw new Error("未得到可播放的朗读音频");
     const filePath = `${wx.env.USER_DATA_PATH}/tingjian-audio-${recordId()}.wav`;
     const fs = wx.getFileSystemManager();
-    let context: WechatMiniprogram.InnerAudioContext | undefined;
     try {
       await new Promise<void>((resolve, reject) =>
         fs.writeFile({
@@ -78,8 +88,23 @@ export class AudioPlayer {
         }),
       );
       scope.check();
+      // The server already applied the speed.
+      await this.play(filePath, 1, scope, state);
+    } finally {
+      fs.unlink({ filePath, fail: () => {} });
+    }
+  }
+  private async play(
+    src: string,
+    rate: number,
+    scope: TaskScope,
+    state: (state: State) => void,
+  ) {
+    let context: WechatMiniprogram.InnerAudioContext | undefined;
+    try {
       context = wx.createInnerAudioContext({ useWebAudioImplement: false });
       context.obeyMuteSwitch = false;
+      if (rate !== 1) context.playbackRate = Math.min(2, Math.max(0.5, rate));
       const audio = context;
       await new Promise<void>((resolve, reject) => {
         let settled = false,
@@ -100,13 +125,12 @@ export class AudioPlayer {
           audio.stop();
           finish(new Cancelled());
         });
-        audio.src = filePath;
+        audio.src = src;
         audio.play();
       });
       scope.check();
     } finally {
       context?.destroy();
-      fs.unlink({ filePath, fail: () => {} });
     }
   }
 }

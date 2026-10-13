@@ -15,6 +15,61 @@ import {
   dateLabel,
   type TapEvent,
 } from "../../utils/ui";
+import { applyTheme, currentTheme, type ThemeId } from "../../utils/theme";
+
+// 各主题的文案：小学把错词叫“小怪兽”，中学叫“错词卡组”。
+const copy: Record<
+  ThemeId,
+  {
+    historyTab: string;
+    wrongTab: string;
+    lead: string;
+    unit: string;
+    remove: string;
+    reviewTitle: string;
+    reviewNote: string;
+    review: string;
+    reviewEmpty: string;
+    emptyWrong: string;
+  }
+> = {
+  kids: {
+    historyTab: "📚 记录",
+    wrongTab: "👾 小怪兽",
+    lead: "选几只小怪兽，一起去复习",
+    unit: "只",
+    remove: "放走它",
+    reviewTitle: "选了",
+    reviewNote: "记住了？点“放走它”",
+    review: "开打 ▶",
+    reviewEmpty: "先选小怪兽",
+    emptyWrong: "小怪兽都被打跑啦",
+  },
+  teen: {
+    historyTab: "听写记录",
+    wrongTab: "错词卡组",
+    lead: "点词切换选择",
+    unit: "个",
+    remove: "已掌握 ✓",
+    reviewTitle: "已选",
+    reviewNote: "点词切换选择",
+    review: "复习所选 →",
+    reviewEmpty: "先选要练的词",
+    emptyWrong: "卡组清空了",
+  },
+  std: {
+    historyTab: "听写记录",
+    wrongTab: "错词",
+    lead: "点卡片勾选要复习的词",
+    unit: "个",
+    remove: "已记住 ✓",
+    reviewTitle: "已选",
+    reviewNote: "只把选中的词加入复习清单",
+    review: "复习已选的",
+    reviewEmpty: "先选要练的词",
+    emptyWrong: "暂时没有待复习的错词",
+  },
+};
 Page({
   data: {
     tab: "history",
@@ -23,11 +78,13 @@ Page({
     error: "",
     history: [] as (HistorySummary & { date: string })[],
     wrong: [] as (Item & { selected?: boolean })[],
+    deck: 0,
     selectedIds: [] as string[],
     selectedCount: 0,
     removedWord: "",
     refreshing: false,
     busy: false,
+    copy: copy.std,
   },
   loaded: false,
   owner: "",
@@ -35,6 +92,8 @@ Page({
   selectionReady: false,
   removedItem: null as Item | null,
   onShow() {
+    applyTheme(this);
+    this.setData({ copy: copy[currentTheme()] });
     this.getTabBar?.()?.setData({ selected: 1 });
     void this.refresh();
   },
@@ -90,6 +149,7 @@ Page({
           ...item,
           selected: selectedIds.includes(item.id),
         })),
+        deck: Math.min(this.data.deck, Math.max(0, (wrong || []).length - 1)),
       });
     } catch (error) {
       if (id !== this.refreshId || auth()?.user.id !== owner) return;
@@ -167,6 +227,13 @@ Page({
     } finally {
       this.setData({ busy: false });
     }
+  },
+  /** 中学卡组翻页，只影响展示哪一张。 */
+  deckMove(event: TapEvent) {
+    const count = this.data.wrong.length;
+    if (!count) return;
+    const step = Number(event.currentTarget.dataset.step) || 0;
+    this.setData({ deck: (this.data.deck + step + count) % count });
   },
   async removeWrong(event: TapEvent) {
     if (this.data.busy) return;

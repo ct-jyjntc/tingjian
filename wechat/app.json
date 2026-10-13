@@ -10,9 +10,9 @@
   ],
   "window": {
     "navigationBarTitleText": "听见",
-    "navigationBarBackgroundColor": "#f5f5ef",
+    "navigationBarBackgroundColor": "#fff7ee",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#f5f5ef",
+    "backgroundColor": "#fff7ee",
     "backgroundTextStyle": "dark"
   },
   "tabBar": {
@@ -49,5 +49,11 @@
   "style": "v2",
   "lazyCodeLoading": "requiredComponents",
   "sitemapLocation": "sitemap.json",
-  "__usePrivacyCheck__": true
+  "__usePrivacyCheck__": true,
+  "plugins": {
+    "WechatSI": {
+      "version": "0.3.6",
+      "provider": "wx069ba97219f66d99"
+    }
+  }
 }

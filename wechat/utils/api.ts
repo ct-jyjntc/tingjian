@@ -17,6 +17,12 @@ export type Bootstrap = {
   voices: { id: string; label: string }[];
   revision: string;
   config: PublicConfig;
+  /** Credits per AI action, set by the operator. */
+  costs?: Record<string, number>;
+  /** Operator announcement shown on the home page. */
+  notice?: string;
+  /** wechat: try the free WeChat speech plugin before the server voice. */
+  speech?: { wechat: boolean };
 };
 const authKey = "tingjian:auth:v1";
 let bootstrapValue: Bootstrap | undefined;
@@ -40,6 +46,11 @@ export function signedIn() {
 export function clearAuth() {
   wx.removeStorageSync(authKey);
   bootstrapValue = undefined;
+}
+let sessionExpired: (() => void) | null = null;
+/** ui.ts registers how to send the user to login when the server rejects a token. */
+export function onSessionExpired(handler: () => void) {
+  sessionExpired = handler;
 }
 export function cachedBootstrap() {
   return bootstrapValue;
@@ -84,6 +95,11 @@ export function request<T>(
           reject(new Cancelled());
           return;
         }
+        if (typeof response?.statusCode !== "number") {
+          // A malformed response is not a success; treat it like a dropped connection.
+          reject(new APIError("网络未连接，记录仍保留在本机，请稍后重试"));
+          return;
+        }
         if (response.statusCode < 200 || response.statusCode >= 300) {
           const message =
             !options.binary &&
@@ -96,8 +112,10 @@ export function request<T>(
             response.statusCode === 401 &&
             !options.public &&
             auth()?.token === identity?.token
-          )
+          ) {
             clearAuth();
+            sessionExpired?.();
+          }
           reject(new APIError(message, response.statusCode));
         } else resolve(response.data as T);
       },

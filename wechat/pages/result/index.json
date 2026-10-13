@@ -1,5 +1,5 @@
 {
-  "navigationBarTitleText": "核查听写答案",
+  "navigationBarTitleText": "核对答案",
   "usingComponents": {
     "privacy-gate": "/components/privacy-gate/index"
   }

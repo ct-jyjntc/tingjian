@@ -114,6 +114,19 @@ const icons = {
     '<path d="m24 5 16 6v13c0 11-16 20-16 20S8 35 8 24V11Z"/><path d="m16 24 6 6 11-12"/>',
   chat: '<path d="M7 8h34v26H20L8 43V8Z"/><path d="M16 18h16M16 25h10"/>',
   mail: '<rect x="5" y="10" width="38" height="28" rx="5"/><path d="m7 13 17 13 17-13"/>',
+  mic: '<rect x="18" y="6" width="12" height="22" rx="6"/><path d="M11 22a13 13 0 0 0 26 0M24 35v7"/>',
+  prev: '<path d="M30 10 16 24l14 14"/>',
+  replay: '<path d="M9 24a15 15 0 1 0 5-11.3M9 9v8h8"/>',
+  slow: '<circle cx="24" cy="24" r="16"/><path d="M24 16v8l6 4"/>',
+  mark: '<path d="M13 8h22v33l-11-7.6L13 41Z"/>',
+};
+// Theme variants: warm accent, light (teen dark tab bar), white, electric blue.
+const themeIcons = {
+  "-warm": "#d9531c",
+  "-light": "#9a9db0",
+  "-white": "#ffffff",
+  "-blue": "#3d5afe",
+  "-red": "#e8484f",
 };
 await mkdir(path.join(output, "assets"), { recursive: true });
 for (const file of files.filter((file) => file.endsWith(".svg"))) {
@@ -128,9 +141,10 @@ for (const [name, shapes] of Object.entries(icons))
   for (const [suffix, color] of [
     ["", "#73756a"],
     ["-active", "#252b25"],
+    ...Object.entries(themeIcons),
   ]) {
-    if (["album", "pen"].includes(name) && suffix) continue;
-    if (["shield", "chat", "mail"].includes(name) && !suffix) continue;
+    if (["shield", "chat", "mail"].includes(name) && suffix !== "-active")
+      continue;
     await sharp(
       Buffer.from(
         `<svg xmlns="http://www.w3.org/2000/svg" width="81" height="81" viewBox="0 0 48 48"><g fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${shapes}</g></svg>`,

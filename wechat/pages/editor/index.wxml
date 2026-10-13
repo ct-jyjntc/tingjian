@@ -1,13 +1,110 @@
-<view class="page with-actions editor">
-  <view class="steps"
-    ><text class="current">01 准备清单</text><view class="step-line"></view
-    ><text>02 听写</text><view class="step-line"></view
-    ><text>03 核查</text></view
-  ><view class="page-header editor-header"
+<page-meta
+  page-style="{{themeStyle}}"
+  background-color="{{themeBackground}}"
+  root-background-color="{{themeBackground}}"
+/>
+<view class="page with-actions editor theme-{{theme}}">
+  <view class="stepper"
+    ><view class="step on"
+      ><text class="step-dot">1</text><text class="step-label"
+        >{{ui.steps[0]}}</text
+      ></view
+    ><view class="step-bar on"></view
+    ><view class="step"
+      ><text class="step-dot">2</text><text class="step-label"
+        >{{ui.steps[1]}}</text
+      ></view
+    ><view class="step-bar"></view
+    ><view class="step"
+      ><text class="step-dot">3</text><text class="step-label"
+        >{{ui.steps[2]}}</text
+      ></view
+    ></view
+  >
+  <!-- 清单摘要：三套主题各自的说法和装饰，数据相同 -->
+  <view wx:if="{{!loading && !error && count}}" class="summary">
+    <block wx:if="{{theme === 'kids'}}"
+      ><view class="page-title kids-title">要听写这 {{count}} 项</view
+      ><view class="helper"
+        ><image
+          class="mascot helper-mascot"
+          src="/assets/mascot-kids-{{issueCount ? 'oh' : 'happy'}}.png"
+          mode="aspectFit"
+          aria-hidden="true"
+        /><view class="bubble-say"
+          ><block wx:if="{{issueCount}}"
+            >第 {{firstIssue}} 个好像认错了，<text class="em"
+              >和课本对一下</text
+            >再开始吧！</block
+          ><block wx:else>都检查好啦，戴上耳机就能开始！</block></view
+        ></view
+      ></block
+    >
+    <block wx:elif="{{theme === 'teen'}}"
+      ><view class="page-title teen-title"
+        >共 <text class="hl">{{count}}</text> 项，</view
+      ><view class="page-title teen-title"
+        >{{issueCount ? '还有 ' + issueCount + ' 项要核对' : '全部就绪'}}</view
+      ><view class="mats"
+        ><view wx:if="{{materialCount}}" class="mat-stack" aria-hidden="true"
+          ><view class="mat"
+            ><view></view><view class="s"></view><view class="s"></view
+            ><view></view><view class="s"></view></view
+          ><view class="mat m2"
+            ><view class="s"></view><view></view><view class="s"></view
+            ><view></view></view></view
+        ><button
+          class="ai-tile"
+          hover-class="tap-feedback"
+          hover-stay-time="80"
+          data-panel="showAssistant"
+          bindtap="openPanel"
+          disabled="{{busy}}"
+        >
+          <view class="ai-tile-title">AI 整理 <text>可选</text></view
+          ><view class="ai-tile-hint">筛选、拆分词形 · 先预览再应用</view>
+        </button></view
+      ></block
+    >
+    <block wx:else
+      ><view class="found"
+        ><view class="pics" aria-hidden="true"><view></view><view></view></view
+        ><view class="grow"
+          ><view class="found-title">清单共 {{count}} 项</view
+          ><view class="found-sub"
+            ><text wx:if="{{materialCount}}"
+              >来自 {{materialCount}} 份材料，</text
+            ><text wx:if="{{issueCount}}" class="em"
+              >第 {{firstIssue}} 项要核对</text
+            ><text>{{issueCount ? '，核对后就能开始' : '都已就绪，可以开始听写'}}</text></view
+          ></view
+        ></view
+      ><button
+        class="ai-row"
+        hover-class="tap-feedback"
+        hover-stay-time="80"
+        data-panel="showAssistant"
+        bindtap="openPanel"
+        disabled="{{busy}}"
+      >
+        <text class="ai-spark" aria-hidden="true">✦</text
+        ><view class="grow"
+          ><view class="ai-row-title">AI 整理</view
+          ><view class="ai-row-hint">筛选、拆分词形，先预览再应用</view></view
+        ><text class="ai-go">试试 ›</text>
+      </button></block
+    >
+    <view wx:if="{{localDraft}}" class="small muted local-hint"
+      >输入自动保存在本机，上次的清单仍保留。</view
+    >
+  </view>
+  <view wx:elif="{{!loading && !error}}" class="page-header editor-header"
     ><view class="page-title"
-      >{{localDraft ? '准备新清单' : '编辑听写清单'}}</view
+      >{{theme === 'kids' ? '今天听写什么呢？' : localDraft ? '准备新清单' :
+      '编辑听写清单'}}</view
     ><view class="page-description"
-      >{{localDraft ? '输入自动保存在本机，上次的清单仍保留。' :
+      >{{theme === 'kids' ? '拍课本或者打字，告诉小听要听写什么吧。' :
+      localDraft ? '输入自动保存在本机，上次的清单仍保留。' :
       '核对内容，准备好后开始听写。'}}</view
     ></view
   >
@@ -208,14 +305,15 @@
         aria-label="清单名称"
         cursor-spacing="40"
       />
-      <view wx:if="{{issueCount}}" class="note"
-        >有 {{issueCount}} 项需要对照课本核查，确认后才能开始。</view
+      <view wx:if="{{issueCount}}" class="issue-explain small"
+        >标红的项可能识别有误：对照课本改好，或点「已对照原文，无误」，全部核对后才能开始听写。</view
       >
+      <view class="item-list">
       <view
         wx:for="{{items}}"
         wx:key="id"
         id="item-{{item.id}}"
-        class="item-card"
+        class="item-card tone-{{item.tone}} {{item.issue ? 'bad' : ''}}"
       >
         <button
           hover-class="tap-feedback"
@@ -226,20 +324,34 @@
           disabled="{{busy}}"
           aria-expanded="{{editingId === item.id}}"
         >
-          <view class="item-number">{{item.number}}</view
+          <view class="item-number"
+            >{{theme === 'teen' ? item.padded : item.number}}</view
           ><view class="grow"
-            ><view class="item-spoken">{{item.spoken || '待补全内容'}}</view
-            ><view wx:if="{{item.spoken !== item.answer}}" class="small muted"
-              >答案：{{item.answer || '待补全'}}</view
-            ><view wx:if="{{item.generated}}" class="badge warm"
-              >AI 生成 · 请核查</view
+            ><view class="item-spoken"
+              >{{item.spoken || '待补全内容'}}<text
+                wx:if="{{item.generated}}"
+                class="ai-tag"
+                >{{ui.aiTag}}</text
+              ></view
+            ><view wx:if="{{item.issue}}" class="item-sub issue-sub"
+              >{{theme === 'kids' ? '⚠️ ' : ''}}{{item.issue}}</view
+            ><view
+              wx:elif="{{item.spoken !== item.answer || item.generated}}"
+              class="item-sub"
+              ><text wx:if="{{item.spoken !== item.answer}}"
+                >{{ui.answer}}{{item.answer || '待补全'}}</text
+              ><text wx:if="{{item.generated}}"
+                >{{item.spoken !== item.answer ? ' · ' : ''}}AI 生成，请对照课本</text
+              ></view
             ></view
-          ><text class="small link"
+          ><text wx:if="{{item.issue && editingId !== item.id}}" class="fix-pill"
+            >{{ui.review}}</text
+          ><text wx:else class="small link edit-link"
             >{{editingId === item.id ? '收起' : '编辑'}}</text
           >
         </button>
-        <view wx:if="{{item.issue}}" class="note small"
-          >{{item.issue}}<button
+        <view wx:if="{{item.issue}}" class="issue-actions"
+          ><button
             hover-class="tap-feedback"
             hover-stay-time="80"
             class="mini plain"
@@ -247,7 +359,7 @@
             bindtap="reviewed"
             disabled="{{busy}}"
           >
-            已对照原文，确认无误 ✓
+            已对照原文，无误 ✓
           </button></view
         >
         <view wx:if="{{editingId === item.id}}" class="item-edit"
@@ -326,6 +438,7 @@
           ></view
         >
       </view>
+      </view>
       <view class="row list-tools"
         ><button
           hover-class="tap-feedback"
@@ -349,7 +462,77 @@
         >{{sourceText}}</view
       >
     </block>
-    <view id="assistant-card" class="card agent-card">
+    <view wx:if="{{!loading && !error && count}}" class="set-chips"
+      ><button
+        class="chip set-chip lead"
+        hover-class="tap-feedback"
+        hover-stay-time="80"
+        data-panel="showSettings"
+        bindtap="openPanel"
+      >
+        {{theme === 'kids' ? '🐢 速度 ' + settings.speed : settings.speed + '×'}}</button
+      ><button
+        class="chip set-chip lead"
+        hover-class="tap-feedback"
+        hover-stay-time="80"
+        data-panel="showSettings"
+        bindtap="openPanel"
+      >
+        {{theme === 'kids' ? '🔁 读 ' + settings.repeats + ' 遍' : '每项 ' +
+        settings.repeats + ' 遍'}}</button
+      ><button
+        wx:if="{{settings.repeats > 1 && theme !== 'kids'}}"
+        class="chip set-chip"
+        hover-class="tap-feedback"
+        hover-stay-time="80"
+        data-panel="showSettings"
+        bindtap="openPanel"
+      >
+        间隔 {{settings.gap}}{{theme === 'teen' ? 's' : ' 秒'}}</button
+      ><button
+        wx:if="{{settings.order === 'random' || theme === 'kids'}}"
+        class="chip set-chip"
+        hover-class="tap-feedback"
+        hover-stay-time="80"
+        data-panel="showSettings"
+        bindtap="openPanel"
+      >
+        {{theme === 'kids' ? (settings.order === 'random' ? '🎲 打乱顺序' :
+        '📖 按顺序读') : '随机顺序'}}</button
+      ><button
+        wx:if="{{theme !== 'std' && voices.length}}"
+        class="chip set-chip"
+        hover-class="tap-feedback"
+        hover-stay-time="80"
+        data-panel="showSettings"
+        bindtap="openPanel"
+      >
+        {{theme === 'kids' ? '🗣️ ' : ''}}{{voices[voiceIndex].label}}</button
+      ><button
+        wx:if="{{theme === 'kids' && count}}"
+        class="chip set-chip ai-chip"
+        hover-class="tap-feedback"
+        hover-stay-time="80"
+        data-panel="showAssistant"
+        bindtap="openPanel"
+        disabled="{{busy}}"
+      >
+        ✨ AI 帮我整理</button
+      ><button
+        class="chip set-chip"
+        hover-class="tap-feedback"
+        hover-stay-time="80"
+        bindtap="preview"
+        disabled="{{!count || busy || previewing}}"
+      >
+        {{previewing ? '试听中…' : theme === 'kids' ? '🔊 听一听' : '▶ 试听'}}
+      </button></view
+    >
+    <view
+      wx:if="{{showAssistant || proposalMessage}}"
+      id="assistant-card"
+      class="card agent-card"
+    >
       <button
         hover-class="tap-feedback"
         hover-stay-time="80"
@@ -390,7 +573,7 @@
             ><view>允许 AI 辅助出题</view
             ><view class="small muted">关闭时，只整理原文</view></view
           ><switch
-            color="#252b25"
+            color="{{themeAccent}}"
             checked="{{generate}}"
             bindchange="generateChange"
             disabled="{{busy}}"
@@ -458,7 +641,7 @@
         >
       </view>
     </view>
-    <view class="card settings-card">
+    <view wx:if="{{showSettings}}" id="settings-card" class="card settings-card">
       <button
         hover-class="tap-feedback"
         hover-stay-time="80"
@@ -497,7 +680,7 @@
           max="150"
           step="10"
           value="{{speedPercent}}"
-          activeColor="#252b25"
+          activeColor="{{themeAccent}}"
           block-size="20"
           bindchange="speed"
         />
@@ -515,7 +698,7 @@
             max="5"
             step="1"
             value="{{settings.gap}}"
-            activeColor="#252b25"
+            activeColor="{{themeAccent}}"
             block-size="20"
             bindchange="gap"
         /></view>
@@ -524,21 +707,21 @@
           ><switch
             checked="{{settings.order === 'random'}}"
             bindchange="random"
-            color="#252b25"
+            color="{{themeAccent}}"
         /></view>
         <view class="between setting-line"
           ><text>听写时持续聆听语音指令</text
           ><switch
             checked="{{settings.voiceControl}}"
             bindchange="voiceControl"
-            color="#252b25"
+            color="{{themeAccent}}"
         /></view>
         <view class="between setting-line"
           ><text>练习时显示答案</text
           ><switch
             checked="{{settings.showAnswer}}"
             bindchange="answers"
-            color="#252b25"
+            color="{{themeAccent}}"
         /></view>
         <button
           hover-class="tap-feedback"
@@ -588,25 +771,25 @@
     >
   </block>
 </view>
-<view class="sticky-actions"
-  ><view class="sticky-inner between"
-    ><view class="grow"
-      ><view class="action-count">{{count + typedCount}} 项内容</view
-      ><view class="small {{issueCount ? 'issue-label' : 'muted'}}"
-        >{{loading ? '正在加载…' : error ? '请先重新加载清单' : issueCount ?
-        issueCount + ' 项待核查' : typedCount ? '输入将自动加入清单' : !count ?
-        '先添加听写内容' : '每项写好后，再继续'}}</view
-      ></view
+<view class="sticky-actions dock theme-{{theme}}" style="{{themeStyle}}"
+  ><view class="sticky-inner"
+    ><view class="dock-status small {{issueCount ? 'issue-label' : 'muted'}}"
+      ><text class="action-count">{{count + typedCount}} 项内容</text> ·
+      {{loading ? '正在加载…' : error ? '请先重新加载清单' : issueCount ?
+      issueCount + ' 项待核对' : typedCount ? '输入将自动加入清单' : !count ?
+      '先添加听写内容' : '每项写好后，再继续'}}</view
     ><button
       hover-class="tap-feedback"
       hover-stay-time="80"
-      class="primary"
+      class="{{issueCount && !typedCount ? 'btn-danger' : 'primary'}} dock-button"
       bindtap="start"
       loading="{{starting}}"
       disabled="{{loading || busy || error}}"
     >
       {{starting ? '准备中…' : typedCount ? '加入并开始 →' : issueCount ?
-      '去核对 ' + issueCount + ' 项' : count ? '开始听写 →' : '添加内容 ＋'}}
+      (theme === 'kids' ? '还有 ' + issueCount + ' 个要对一下' : '先核对第 ' +
+      firstIssue + ' 项') : count ? (theme === 'kids' ? '开始听写 ▶' :
+      '开始听写 →') : '添加内容 ＋'}}
     </button></view
   ></view
 >

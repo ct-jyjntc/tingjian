@@ -1,4 +1,11 @@
-<view class="page with-actions practice">
+<page-meta
+  page-style="{{themeStyle}}"
+  background-color="{{themeBackground}}"
+  root-background-color="{{themeBackground}}"
+/>
+<view
+  class="page with-actions practice theme-{{theme}} {{focusDark ? 'focus-dark' : ''}}"
+>
   <view wx:if="{{loading}}" class="card state-panel"
     ><view class="loading-indicator"></view
     ><text class="muted">正在准备你的练习…</text></view
@@ -12,58 +19,130 @@
       class="primary return-button"
       bindtap="home"
     >
-      返回准备清单
+      回到首页
     </button></view
   ><block wx:else>
-    <view class="between progress-label"
-      ><view>本次听写 <text class="muted">{{index}} / {{total}}</text></view
+    <view wx:if="{{theme === 'kids'}}" class="kids-top"
       ><button
         hover-class="tap-feedback"
         hover-stay-time="80"
-        class="plain mini"
+        class="kids-end"
         data-intent="end"
         bindtap="tapAction"
         disabled="{{phase === 'completed'}}"
+        aria-label="结束听写"
       >
-        结束
-      </button></view
+        ✕</button
+      ><view class="kids-bar" aria-hidden="true"
+        ><view style="width: {{progress}}%"></view></view
+      ><text class="kids-count" aria-label="第 {{index}} 项，共 {{total}} 项"
+        >{{index}}/{{total}}</text
+      ></view
     >
-    <progress
-      percent="{{progress}}"
-      stroke-width="4"
-      activeColor="#252b25"
-      backgroundColor="#e1e4d5"
-      border-radius="4"
-    />
-    <view class="listen-card {{phase === 'playing' ? 'is-playing' : ''}}">
-      <view class="eyebrow">第 {{index}} 项 · {{speed}} 倍速</view
+    <block wx:else>
+      <view class="between progress-head"
+        ><view class="progress-count"
+          ><text class="display count-now">{{indexLabel}}</text> / {{total}}</view
+        ><button
+          hover-class="tap-feedback"
+          hover-stay-time="80"
+          class="plain mini end-button"
+          data-intent="end"
+          bindtap="tapAction"
+          disabled="{{phase === 'completed'}}"
+        >
+          结束
+        </button></view
+      >
+      <view wx:if="{{theme === 'teen'}}" class="combo"
+        ><text class="combo-tag on">⚡ 已写 {{written}} 项</text
+        ><text class="combo-tag">{{speed}}× · 每项 {{repeats}} 遍</text></view
+      >
+      <view class="track {{total > 30 ? 'dense' : ''}}" aria-hidden="true"
+        ><view
+          wx:for="{{segments}}"
+          wx:key="index"
+          class="seg {{item}}"
+        ></view
+      ></view>
+      <view wx:if="{{theme === 'std'}}" class="meta-chips"
+        ><text>{{speed}}×</text><text>每项 {{repeats}} 遍</text
+        ><text>间隔 {{gap}} 秒</text></view
+      >
+    </block>
+    <!-- 朗读中、等你写共用这张卡：只换中间的形象、文案和计时，位置和高度不变。 -->
+    <view
+      class="listen-card {{phase === 'playing' ? 'is-playing' : ''}} {{phase === 'waiting' ? 'is-waiting' : ''}}"
+      aria-live="polite"
+    >
+      <block wx:if="{{theme === 'std'}}"
+        ><view class="shape shape-1 bob" aria-hidden="true"></view
+        ><view class="shape shape-2 wiggle" aria-hidden="true"></view
+        ><view class="shape shape-3 bob" aria-hidden="true"></view
+        ><view class="shape shape-4 wiggle" aria-hidden="true"></view
+      ></block>
+      <view wx:if="{{theme === 'kids'}}" class="stage-tag"
+        >{{phase === 'waiting' ? '✏️ 第 ' + index + ' 个 · 慢慢写' : '🎧 第 ' + index + ' 个 · ' + speed + ' 倍速'}}</view
       ><view wx:if="{{phase === 'preparing'}}" class="loading-indicator"></view>
       <button
-        class="record-player"
+        class="record-player stage-{{theme}}"
         bindtap="togglePlayback"
         hover-class="tap-feedback"
         disabled="{{phase === 'completed' || phase === 'confirming'}}"
-        aria-label="{{phase === 'playing' || phase === 'preparing' ? '暂停朗读' : phase === 'waiting' ? '重听当前项' : '开始朗读当前项'}}"
+        aria-label="{{phase === 'playing' || phase === 'preparing' ? '暂停朗读' : phase === 'waiting' ? '再听一遍' : '开始朗读当前项'}}"
       >
-        <view class="record-ring ring-one"></view
-        ><view class="record-ring ring-two"></view
-        ><view class="record-ring ring-three"></view
-        ><view class="listening-symbol"
-          ><view></view><view></view><view></view><view></view><view></view
-        ></view></button
-      ><view class="listen-title">{{label}}</view>
-      <view class="listen-subtitle"
-        >{{phase === 'waiting' ? '写好了再继续，我会一直等你。' : phase ===
-        'playing' ? '先听清楚，再慢慢写。' : phase === 'preparing' ?
-        '正在获取朗读音频，请稍候。' : phase === 'completed' ?
-        '进度已保留，接下来核查答案。' : phase === 'error' ?
-        '检查网络后，可以重试当前项。' : voiceEnabled ?
-        '准备好后，说“开始”或点继续。' : '准备好后，点一下继续。'}}</view
+        <block wx:if="{{theme === 'kids'}}"
+          ><view class="ring"></view><view class="ring ring-late"></view
+          ><image
+            class="stage-mascot {{phase === 'playing' || phase === 'waiting' ? 'bob' : ''}}"
+            src="/assets/{{phase === 'waiting' ? 'mascot-kids-write' : phase === 'playing' || phase === 'preparing' ? 'mascot-kids-hear' : 'mascot-kids-listen'}}.png"
+            mode="aspectFit"
+            aria-hidden="true"
+          /><text class="music-note note-a" aria-hidden="true">🎵</text
+          ><text class="music-note note-b" aria-hidden="true">🎶</text></block
+        >
+        <block wx:elif="{{theme === 'teen'}}"
+          ><view class="orb-ring"></view><view class="orb-glow"></view
+          ><view class="orb-core sound-bars"><view></view><view></view><view></view><view></view><view></view><view></view></view
+          ><text class="sticker sticker-a">{{phase === 'waiting' ? 'WRITE' : 'LISTEN'}}</text
+          ><text class="sticker sticker-b">♪ 第 {{index}} 项</text></block
+        >
+        <block wx:else
+          ><view class="ripple"></view><view class="ripple ripple-late"></view
+          ><view class="sun-core sound-bars"><view></view><view></view><view></view><view></view><view></view><view></view></view></block
+        >
+      </button>
+      <view class="listen-title display">{{title}}</view>
+      <view class="listen-subtitle">{{subtitle}}</view>
+      <!-- 计时行始终占位，进入等待时才显示，避免卡片高度变化。 -->
+      <view class="wait-time {{phase === 'waiting' ? '' : 'is-hidden'}}"
+        >已等待 {{waitClock}}</view
+      >
+      <view wx:if="{{theme === 'kids'}}" class="eq sound-bars" aria-hidden="true"
+        ><view></view><view></view><view></view><view></view><view></view><view></view><view></view></view
       >
       <view wx:if="{{answer}}" class="revealed-answer">{{answer}}</view>
       <view wx:if="{{marked}}" class="badge warm">已标记 · 这项再练练</view>
       <view wx:if="{{error}}" class="note error">{{error}}</view>
     </view>
+    <view wx:if="{{heard}}" class="chat"
+      ><view class="chat-me"
+        ><view class="chat-tag">{{copy.heardTag}}</view>{{heard}}</view
+      ><view class="chat-reply"
+        ><image
+          wx:if="{{theme === 'teen'}}"
+          class="chat-avatar"
+          src="/assets/mascot-teen.png"
+          mode="aspectFit"
+          aria-hidden="true"
+        /><view class="chat-bubble"
+          ><view wx:if="{{copy.helper}}" class="chat-head"
+            ><text wx:if="{{theme === 'std'}}" class="chat-dot">✦</text
+            >{{copy.helper}}</view
+          ><view>{{voiceFeedback || '正在理解这句话…'}}</view></view
+        ></view
+      ></view
+    >
     <view class="quick-controls"
       ><button
         hover-class="tap-feedback"
@@ -72,7 +151,27 @@
         bindtap="tapAction"
         disabled="{{index <= 1 || phase === 'completed'}}"
       >
-        上一项</button
+        <text wx:if="{{theme === 'kids'}}" class="tool-emoji" aria-hidden="true">⏮️</text
+        ><image
+          wx:else
+          class="tool-icon"
+          src="/assets/prev{{focusDark ? '-white' : '-active'}}.png"
+          aria-hidden="true"
+        /><text>{{copy.prev}}</text></button
+      ><button
+        hover-class="tap-feedback"
+        hover-stay-time="80"
+        data-intent="repeat"
+        bindtap="tapAction"
+        disabled="{{phase === 'completed' || phase === 'confirming'}}"
+      >
+        <text wx:if="{{theme === 'kids'}}" class="tool-emoji" aria-hidden="true">🔁</text
+        ><image
+          wx:else
+          class="tool-icon"
+          src="/assets/replay{{focusDark ? '-white' : '-active'}}.png"
+          aria-hidden="true"
+        /><text>{{copy.repeat}}</text></button
       ><button
         hover-class="tap-feedback"
         hover-stay-time="80"
@@ -80,7 +179,13 @@
         bindtap="tapAction"
         disabled="{{phase === 'completed' || speed <= 0.5}}"
       >
-        慢一点</button
+        <text wx:if="{{theme === 'kids'}}" class="tool-emoji" aria-hidden="true">🐢</text
+        ><image
+          wx:else
+          class="tool-icon"
+          src="/assets/slow{{focusDark ? '-white' : '-active'}}.png"
+          aria-hidden="true"
+        /><text>{{copy.slower}}</text></button
       ><button
         hover-class="tap-feedback"
         hover-stay-time="80"
@@ -88,9 +193,15 @@
         bindtap="tapAction"
         disabled="{{phase === 'completed'}}"
         aria-pressed="{{marked}}"
-        class="{{marked ? 'marked-control' : ''}}"
+        class="mark-control {{marked ? 'marked-control' : ''}}"
       >
-        {{marked ? '已标记 · 取消' : '标记不会'}}
+        <text wx:if="{{theme === 'kids'}}" class="tool-emoji" aria-hidden="true">🙋</text
+        ><image
+          wx:else
+          class="tool-icon"
+          src="/assets/mark-red.png"
+          aria-hidden="true"
+        /><text>{{marked ? copy.marked : copy.mark}}</text>
       </button></view
     >
     <view wx:if="{{syncError}}" class="note error"
@@ -110,17 +221,36 @@
             class="mic-indicator {{micState === 'listening' || micState === 'speech' ? 'is-listening' : ''}}"
             aria-hidden="true"
             ><view></view><view></view><view></view></view
-          ><view class="section-title">语音控制</view></view
+          ><view class="section-title">{{copy.voiceTitle}}</view></view
         >
         <switch
           checked="{{voiceEnabled}}"
           bindchange="voiceToggle"
-          color="#252b25"
+          color="{{themeAccent}}"
           disabled="{{phase === 'completed'}}"
           aria-label="持续聆听语音指令"
         />
       </view>
-      <view class="voice-status" aria-live="polite"
+      <view wx:if="{{voiceIntro}}" class="voice-intro"
+        ><view class="voice-intro-text"
+          >听写时可以直接说“写好了”“再读一遍”“慢一点”，不用点屏幕。开启时会请你允许使用麦克风。</view
+        ><view class="row voice-intro-actions"
+          ><button
+            class="primary mini"
+            bindtap="enableVoice"
+            hover-class="tap-feedback"
+          >
+            开启语音控制</button
+          ><button
+            class="plain mini"
+            bindtap="skipVoice"
+            hover-class="tap-feedback"
+          >
+            先不用
+          </button></view
+        ></view
+      >
+      <view wx:else class="voice-status" aria-live="polite"
         >{{micState === 'starting' ? '正在开启麦克风…' : micState === 'speech' ?
         '听到你了，说完会自动处理' : micState === 'processing' ?
         '正在识别你说的话…' : micState === 'listening' ?
@@ -131,10 +261,6 @@
       >
       <view wx:if="{{voiceEnabled}}" class="voice-examples"
         ><text>“写好了”</text><text>“再读一遍”</text><text>“慢一点”</text></view
-      >
-      <view wx:if="{{heard}}" class="voice-receipt"
-        ><view class="small muted">听到：{{heard}}</view
-        ><view>{{voiceFeedback || '正在理解这句话…'}}</view></view
       >
       <view wx:if="{{voiceError}}" class="note error"
         ><view>{{voiceError}}</view
@@ -168,36 +294,48 @@
     </view>
   </block>
 </view>
-<view wx:if="{{total && !loading}}" class="sticky-actions practice-dock"
+<view
+  wx:if="{{total && !loading}}"
+  class="sticky-actions practice-dock theme-{{theme}} {{focusDark ? 'focus-dark' : ''}}"
   ><view class="sticky-inner primary-controls"
     ><button
-      class="secondary replay-control"
+      wx:if="{{phase === 'playing' || phase === 'preparing'}}"
+      class="btn-ghost side-control"
       hover-class="tap-feedback"
+      hover-stay-time="80"
+      data-intent="pause"
+      bindtap="tapAction"
+    >
+      {{copy.pause}}
+    </button>
+    <button
+      wx:else
+      class="btn-ghost side-control"
+      hover-class="tap-feedback"
+      hover-stay-time="80"
       data-intent="repeat"
       bindtap="tapAction"
       disabled="{{phase === 'completed' || phase === 'confirming'}}"
     >
-      再读一遍
+      {{copy.again}}
     </button>
     <button
       hover-class="tap-feedback"
       hover-stay-time="80"
       wx:if="{{phase === 'waiting'}}"
-      class="primary grow"
+      class="{{theme === 'teen' ? 'primary' : 'btn-success'}} grow"
       data-intent="next"
       bindtap="tapAction"
     >
-      {{index === total ? '写好了，完成听写 ✓' : '写好了，下一项 →'}}
+      {{index === total ? copy.last : copy.next}}
     </button>
     <button
-      hover-class="tap-feedback"
-      hover-stay-time="80"
       wx:elif="{{phase === 'playing' || phase === 'preparing'}}"
       class="primary grow"
-      data-intent="pause"
-      bindtap="tapAction"
+      disabled
+      aria-label="朗读结束后才能继续"
     >
-      暂停一下
+      {{copy.next}}
     </button>
     <button
       hover-class="tap-feedback"

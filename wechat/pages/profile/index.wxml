@@ -1,18 +1,41 @@
-<view class="page tab-page profile">
-  <view class="page-header"
-    ><view class="eyebrow">听见 · 个人学习空间</view
-    ><view class="page-title">我的学习空间</view></view
-  >
+<page-meta
+  page-style="{{themeStyle}}"
+  background-color="{{themeBackground}}"
+  root-background-color="{{themeBackground}}"
+/>
+<view class="page tab-page profile theme-{{theme}}">
   <view class="identity-card"
-    ><view class="avatar" aria-hidden="true"
-      ><view class="avatar-wave"
-        ><view></view><view></view><view></view><view></view></view></view
-    ><view class="grow"
-      ><view class="identity-title"
-        >{{loggedIn ? '欢迎回来' : '你好，欢迎使用听见'}}</view
-      ><view class="small muted"
-        >{{loggedIn ? userLabel : '用微信登录，开启一份新的练习'}}</view
+    ><view
+      class="avatar {{loggedIn ? 'editable' : ''}}"
+      bindtap="editProfile"
+      aria-label="{{loggedIn ? '设置头像和昵称' : ''}}"
+      aria-hidden="{{!loggedIn}}"
+      ><image
+        wx:if="{{avatar}}"
+        class="avatar-photo"
+        src="{{avatar}}"
+        mode="aspectFill" /><image
+        wx:elif="{{theme === 'kids'}}"
+        class="avatar-mascot"
+        src="/assets/mascot-kids-happy.png"
+        mode="aspectFit" /><view wx:else class="avatar-wave"
+        ><view></view><view></view><view></view><view></view></view
+      ><text wx:if="{{loggedIn && !avatar}}" class="avatar-edit" aria-hidden="true"
+        >＋</text
       ></view
+    ><view class="grow"
+      ><view class="identity-title display"
+        >{{loggedIn ? (nickname || copy.welcome) : '你好，欢迎使用听见'}}</view
+      ><view class="small muted"
+        >{{loggedIn ? userLabel + ' · 微信登录' :
+        '用微信登录，开启一份新的练习'}}</view
+      ></view
+    ><view
+      wx:if="{{theme === 'teen' && loggedIn && stats.streak}}"
+      class="streak"
+      aria-label="连续练习 {{stats.streak}} 天"
+      ><text class="streak-fire" aria-hidden="true">🔥</text
+      >{{stats.streak}}</view
     ></view
   >
   <view wx:if="{{error}}" class="note error"
@@ -33,12 +56,21 @@
   <view wx:if="{{!loggedIn}}" class="card login-card">
     <view class="section-title">把练习，留在自己的账号里</view
     ><view class="muted">清单、听写进度和错词可在不同设备间同步。</view>
-    <checkbox-group bindchange="agree"
-      ><label class="agreement"
-        ><checkbox value="agree" checked="{{agreed}}" color="#252b25" /><text
-          >我已阅读并同意隐私说明；未满 14 周岁请由监护人阅读并同意。</text
-        ></label
-      ></checkbox-group
+    <button
+      hover-class="tap-feedback"
+      hover-stay-time="80"
+      id="login-privacy-agree"
+      class="primary login-button"
+      open-type="agreePrivacyAuthorization"
+      bindagreeprivacyauthorization="login"
+      loading="{{busy}}"
+      disabled="{{busy || loading || !config.configured}}"
+    >
+      {{busy ? '正在登录…' : loading ? '正在连接…' : config.configured ?
+      '微信登录' : offline ? '网络未连接' : '服务暂不可用'}}
+    </button>
+    <view class="agreement"
+      >登录即表示你已阅读并同意以下说明；未满 14 周岁请在监护人同意后使用。</view
     >
     <view class="row privacy-links"
       ><button
@@ -57,33 +89,96 @@
         微信隐私保护指引
       </button></view
     >
-    <button
-      hover-class="tap-feedback"
-      hover-stay-time="80"
-      id="login-privacy-agree"
-      class="primary"
-      open-type="agreePrivacyAuthorization"
-      bindagreeprivacyauthorization="login"
-      loading="{{busy}}"
-      disabled="{{busy || loading || !agreed || !config.configured}}"
-    >
-      {{busy ? '正在登录…' : loading ? '正在连接…' : config.configured ?
-      '微信登录' : '服务暂不可用'}}
-    </button>
   </view>
   <block wx:if="{{loggedIn && !loading}}">
-    <view wx:if="{{quotaReady}}" class="card quota-card"
-      ><view class="between"
-        ><view class="section-title">今日 AI 额度</view
-        ><view class="badge">全部免费</view></view
-      ><view class="quota-decoration" aria-hidden="true">✦</view
-      ><view class="quota-number"
-        >{{remaining}}<text> / {{limit}} 点剩余</text></view
-      ><view class="quota-track"
+    <block wx:if="{{stats}}">
+      <view
+        wx:if="{{theme === 'kids'}}"
+        class="badge-row"
+        role="list"
+        aria-label="{{copy.activityTitle}}"
         ><view
-          style="width: {{limit ? remaining / limit * 100 : 0}}%"
-        ></view></view
-      ><view class="small muted">北京时间每日重置</view
+          wx:for="{{badges}}"
+          wx:key="label"
+          class="badge-tile {{item.unlocked ? '' : 'locked'}}"
+          role="listitem"
+          aria-label="{{item.label}}{{item.unlocked ? '，已获得' : '，还没解锁'}}"
+          ><text class="badge-icon" aria-hidden="true">{{item.icon}}</text
+          ><text>{{item.unlocked ? item.label : '还没解锁'}}</text></view
+        ></view
+      >
+      <view wx:elif="{{theme === 'teen'}}" class="card activity-card"
+        ><view class="activity-head"
+          ><view class="activity-title">{{copy.activityTitle}}</view
+          ><text>本月 {{stats.monthDays}} 天</text></view
+        ><view class="heat-grid" aria-label="最近 75 天练习热力图"
+          ><view
+            wx:for="{{heatCells}}"
+            wx:key="id"
+            class="heat-cell level-{{item.level}} {{item.today ? 'today' : ''}}"
+          ></view></view
+      ></view>
+      <view wx:else class="card activity-card"
+        ><view class="activity-head"
+          ><view class="activity-title">{{copy.activityTitle}}</view
+          ><text
+            >连续 {{stats.streak}} 天 · 共 {{stats.weekItems}} 项</text
+          ></view
+        ><view class="week-days"
+          ><view
+            wx:for="{{stats.week}}"
+            wx:key="label"
+            class="week-day"
+            aria-label="周{{item.label}}{{item.done ? '，练过' : ''}}{{item.today ? '，今天' : ''}}"
+            ><view
+              class="day-dot {{item.today ? 'today' : item.done ? 'done' : ''}}"
+              aria-hidden="true"
+              >{{item.today ? '今' : item.done ? '✓' : item.future ? '' :
+              '–'}}</view
+            >{{item.label}}</view
+          ></view
+        ></view
+      >
+    </block>
+    <view wx:if="{{quotaReady}}" class="card quota-card"
+      ><view wx:if="{{theme === 'std'}}" class="quota-shape shape-one"></view
+      ><view wx:if="{{theme === 'std'}}" class="quota-shape shape-two"></view
+      ><view class="quota-head"
+        ><view class="section-title">{{copy.quotaTitle}}</view
+        ><view class="quota-free">全部免费</view></view
+      ><block wx:if="{{theme === 'kids'}}"
+        ><view
+          class="battery"
+          aria-label="还剩 {{remaining}} / {{limit}} 点"
+          ><view style="width: {{quotaPercent}}%"></view></view
+        ><view class="energy-row"
+          ><text>还剩 <text class="energy-number">{{remaining}}</text> /
+            {{limit}}</text
+          ><text>{{copy.quotaReset}}</text></view
+        ></block
+      ><block wx:else
+        ><view class="quota-number"
+          >{{remaining}}<text> / {{limit}} 点 · {{copy.quotaReset}}</text></view
+        ><view
+          wx:if="{{theme === 'std'}}"
+          class="quota-cells"
+          aria-label="剩余 {{quotaPercent}}%"
+          ><view
+            wx:for="{{quotaCells}}"
+            wx:key="id"
+            class="{{item.on ? 'on' : ''}}"
+          ></view></view
+        ><view wx:else class="quota-track" aria-label="剩余 {{quotaPercent}}%"
+          ><view style="width: {{quotaPercent}}%"></view></view></block
+      ><view class="quota-costs"
+        ><view wx:for="{{costs}}" wx:key="label" class="cost"
+          ><block wx:if="{{theme === 'kids'}}"
+            ><text class="cost-points">{{item.points}} ⚡</text
+            ><text>{{item.label}}</text></block
+          ><block wx:else
+            >{{item.label}} <text class="cost-points">{{item.points}}</text></block
+          ></view
+        ></view
       ><button
         hover-class="tap-feedback"
         hover-stay-time="80"
@@ -92,14 +187,8 @@
         aria-expanded="{{showQuota}}"
       >
         {{showQuota ? '收起用量说明 −' : '查看用量说明 ＋'}}</button
-      ><view hidden="{{!showQuota}}"
-        ><view class="small muted"
-          >朗读 1 点 · 识别照片 5 点 · 整理清单 10 点</view
-        ><view class="small muted"
-          >语音转写 2 点 · 自然指令理解 5 点 · 拍照批改 10 点</view
-        ><view class="small muted quota-note"
-          >所有功能免费开放。每日额度用于控制服务负载，任务提交后计入用量；失败或取消也计入。</view
-        ></view
+      ><view hidden="{{!showQuota}}" class="small quota-note"
+        >所有功能免费开放。每日额度用于控制服务负载，任务提交后计入用量；失败或取消也计入。</view
       ></view
     >
     <view wx:else class="card"
@@ -108,30 +197,52 @@
         >连接恢复后重新加载即可查看，不代表额度已用完。</view
       ></view
     >
-    <view class="card"
-      ><view class="between"
-        ><view
-          ><view class="section-title">学习记录同步</view
-          ><view class="muted"
-            >{{pending ? pending + ' 份本机修改等待同步' :
-            '本机没有待同步的修改'}}</view
-          ></view
-        ><button
-          hover-class="tap-feedback"
-          hover-stay-time="80"
-          class="mini"
-          bindtap="sync"
-          disabled="{{busy}}"
-          loading="{{syncing}}"
-        >
-          {{syncing ? '同步中' : '同步'}}
-        </button></view
-      ><view class="small muted sync-note"
-        >多台设备同时编辑时会提示冲突，避免覆盖彼此的修改。</view
-      ></view
-    >
   </block>
+  <view class="card theme-card"
+    ><view class="between"
+      ><view class="section-title">界面主题</view
+      ><view class="small muted">只影响外观，练习数据不变</view></view
+    ><view class="theme-options" role="radiogroup"
+      ><button
+        wx:for="{{themes}}"
+        wx:key="id"
+        class="theme-option {{theme === item.id ? 'active' : ''}}"
+        hover-class="tap-feedback"
+        hover-stay-time="80"
+        data-theme="{{item.id}}"
+        bindtap="pickTheme"
+        role="radio"
+        aria-checked="{{theme === item.id}}"
+        aria-label="{{item.name}}主题：{{item.description}}"
+        ><view class="theme-swatches" aria-hidden="true"
+          ><view
+            wx:for="{{item.swatches}}"
+            wx:for-item="color"
+            wx:key="*this"
+            style="background: {{color}}"
+          ></view></view
+        ><view class="theme-name">{{item.name}}</view
+        ><view class="theme-sub">{{item.audience}}</view></button
+      ></view
+    ></view
+  >
   <view class="card menu-card"
+    ><button
+      wx:if="{{loggedIn && !loading}}"
+      hover-class="tap-feedback"
+      hover-stay-time="80"
+      class="menu-item"
+      bindtap="sync"
+      disabled="{{busy}}"
+      aria-label="学习记录同步，{{syncing ? '同步中' : pending ? pending + ' 份本机修改等待同步' : '已同步'}}"
+    >
+      <view class="row"
+        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji sync-tint">🔄</text
+        ><text>学习记录同步</text></view
+      ><text class="menu-status {{pending || syncing ? '' : 'ok'}}"
+        >{{syncing ? '同步中…' : pending ? pending + ' 份待同步' : theme ===
+        'kids' ? '已同步 ✓' : '● 已同步'}}</text
+      ></button
     ><button
       hover-class="tap-feedback"
       hover-stay-time="80"
@@ -139,9 +250,9 @@
       bindtap="privacy"
     >
       <view class="row"
-        ><view class="menu-icon"><image src="/assets/shield-active.png" /></view
-        ><text>隐私说明与数据使用</text></view
-      ><text>↗</text></button
+        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji privacy-tint">🔒</text
+        ><text>{{copy.privacy}}</text></view
+      ><text>›</text></button
     ><button
       hover-class="tap-feedback"
       hover-stay-time="80"
@@ -149,9 +260,9 @@
       bindtap="permissions"
     >
       <view class="row"
-        ><view class="menu-icon"><image src="/assets/camera-active.png" /></view
+        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji mic-tint">🎤</text
         ><text>照片与麦克风权限</text></view
-      ><text>↗</text></button
+      ><text>›</text></button
     ><button
       hover-class="tap-feedback"
       hover-stay-time="80"
@@ -159,9 +270,9 @@
       open-type="feedback"
     >
       <view class="row"
-        ><view class="menu-icon"><image src="/assets/chat-active.png" /></view
+        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji chat-tint">💬</text
         ><text>意见反馈</text></view
-      ><text>↗</text></button
+      ><text>›</text></button
     ><button
       hover-class="tap-feedback"
       hover-stay-time="80"
@@ -169,10 +280,13 @@
       bindtap="contact"
     >
       <view class="row"
-        ><view class="menu-icon"><image src="/assets/mail-active.png" /></view
+        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji mail-tint">✉️</text
         ><text>联系运营者</text></view
-      ><text>↗</text>
+      ><text>›</text>
     </button></view
+  >
+  <view wx:if="{{loggedIn && !loading}}" class="small muted sync-note"
+    >多台设备同时编辑时会提示冲突，避免覆盖彼此的修改。</view
   >
   <view wx:if="{{loggedIn}}" class="account-actions"
     ><button
@@ -207,3 +321,47 @@
   </view>
 </view>
 <privacy-gate />
+
+<!-- 登录后设置头像和昵称：微信只允许用户主动选择，不能静默获取。 -->
+<view wx:if="{{profileSheet}}" class="sheet-mask" bindtap="skipProfile">
+  <view class="sheet theme-{{theme}}" catchtap="noop">
+    <view class="section-title">设置头像和昵称</view>
+    <view class="muted small">用你的微信头像和昵称，只显示在这里，可随时修改。</view>
+    <button
+      class="avatar-picker"
+      open-type="chooseAvatar"
+      bindchooseavatar="chooseAvatar"
+      hover-class="tap-feedback"
+      aria-label="选择头像"
+    >
+      <image
+        wx:if="{{draftAvatar}}"
+        class="avatar-photo"
+        src="{{draftAvatar}}"
+        mode="aspectFill"
+      /><text wx:else class="avatar-picker-hint">点这里选头像</text>
+    </button>
+    <label class="nickname-field"
+      ><text>昵称</text
+      ><input
+        type="nickname"
+        value="{{draftNickname}}"
+        maxlength="32"
+        placeholder="点这里，可一键填入微信昵称"
+        bindinput="nicknameInput"
+        bindblur="nicknameInput"
+    /></label>
+    <button
+      class="primary"
+      hover-class="tap-feedback"
+      bindtap="saveProfile"
+      loading="{{profileSaving}}"
+      disabled="{{profileSaving || (!draftNickname && !draftAvatar)}}"
+    >
+      保存
+    </button>
+    <button class="plain" hover-class="tap-feedback" bindtap="skipProfile">
+      {{nickname || avatar ? '取消' : '先跳过'}}
+    </button>
+  </view>
+</view>

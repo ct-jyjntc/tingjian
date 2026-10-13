@@ -14,10 +14,12 @@
   max-width: 800rpx;
   margin: auto;
   padding: 12rpx;
-  border: 1rpx solid #e9e9df;
+  border: var(--card-border);
   border-radius: 70rpx;
-  background: #fff;
-  box-shadow: 0 10rpx 42rpx rgba(37, 43, 37, 0.1);
+  background: var(--tab-bg);
+  box-shadow:
+    var(--card-shadow),
+    0 10rpx 42rpx rgba(37, 43, 37, 0.08);
   pointer-events: auto;
 }
 .tab-bar .tab {
@@ -33,7 +35,7 @@
   padding: 20rpx 12rpx;
   border-radius: 60rpx;
   background: transparent;
-  color: #73756a;
+  color: var(--muted);
   font-size: 25rpx;
   font-weight: 500;
   line-height: 1.5;
@@ -47,16 +49,108 @@
   flex-shrink: 0;
 }
 .tab-bar .selected {
-  background: #f8dc70;
-  color: #252b25;
+  background: var(--tab-selected);
+  color: var(--tab-selected-ink);
   font-weight: 650;
 }
 .tab-pressed {
   opacity: 0.65;
 }
 .tab:focus-visible {
-  outline: 4rpx solid #252b25;
+  outline: 4rpx solid var(--ink);
   outline-offset: 2rpx;
+}
+/* 小学：白色糖果条，选中项是黄色厚底按钮，emoji 图标 */
+.theme-kids .tab-bar {
+  border-radius: 48rpx;
+  padding: 14rpx;
+  gap: 12rpx;
+  box-shadow:
+    0 10rpx 0 #f1e0c0,
+    0 28rpx 48rpx -24rpx rgba(59, 42, 92, 0.35);
+}
+.theme-kids .tab-bar .tab {
+  flex-direction: column;
+  gap: 4rpx;
+  padding: 12rpx;
+  border-radius: 36rpx;
+  font-family: var(--font-display);
+  font-size: 24rpx;
+}
+.tab-emoji {
+  font-size: 40rpx;
+  line-height: 1.1;
+  opacity: 0.75;
+}
+.theme-kids .selected {
+  box-shadow: inset 0 -8rpx 0 #e8a516;
+}
+.theme-kids .selected .tab-emoji {
+  opacity: 1;
+  animation: tab-wiggle 2s ease-in-out infinite;
+}
+@keyframes tab-wiggle {
+  0%,
+  80%,
+  100% {
+    transform: rotate(0);
+  }
+  85% {
+    transform: rotate(-12deg);
+  }
+  90% {
+    transform: rotate(12deg);
+  }
+  95% {
+    transform: rotate(-6deg);
+  }
+}
+/* 中学：墨黑条，选中项荧光绿 */
+.theme-teen .tab-bar {
+  background: #14151f;
+  border: 0;
+  border-radius: 40rpx;
+  box-shadow: 0 20rpx 40rpx -20rpx rgba(20, 21, 31, 0.6);
+}
+.theme-teen .tab-bar .tab {
+  border-radius: 30rpx;
+  color: #9a9db0;
+  font-weight: 700;
+}
+.theme-teen .tab-bar .selected {
+  color: #14151f;
+}
+/* 普通：贴底白色导航，上圆角，选中项浅橙底 */
+.theme-std.nav-wrap {
+  padding: 0;
+}
+.theme-std .tab-bar {
+  max-width: none;
+  justify-content: space-around;
+  padding: 16rpx 52rpx calc(16rpx + env(safe-area-inset-bottom));
+  border: 0;
+  border-radius: 52rpx 52rpx 0 0;
+  box-shadow: 0 -12rpx 40rpx -28rpx rgba(90, 50, 20, 0.35);
+}
+.theme-std .tab-bar .tab {
+  flex: 0 0 160rpx;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: 12rpx;
+  border-radius: 32rpx;
+  font-size: 22rpx;
+}
+.theme-std .tab image {
+  width: 46rpx;
+  height: 46rpx;
+}
+.theme-std .tab-bar .selected {
+  font-weight: 700;
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-kids .selected .tab-emoji {
+    animation: none;
+  }
 }
 @media (max-width: 360px) {
   .nav-wrap {

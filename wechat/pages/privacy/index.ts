@@ -1,6 +1,10 @@
 import { request, type PublicConfig } from "../../utils/api";
 import { registration } from "../../utils/registration";
+import { applyTheme } from "../../utils/theme";
 Page({
+  onShow() {
+    applyTheme(this);
+  },
   data: {
     registration,
     config: null as (PublicConfig & { processors?: string }) | null,

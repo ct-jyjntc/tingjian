@@ -123,7 +123,12 @@ function runtime({ legacyRegExp = false }: RuntimeOptions = {}) {
   const context = vm.createContext({
     wx,
     console,
-    setTimeout,
+    // Pages keep display-only clocks while visible; don't let one hold the test process open.
+    setTimeout: (...args: Parameters<typeof setTimeout>) => {
+      const timer = setTimeout(...args);
+      timer.unref?.();
+      return timer;
+    },
     clearTimeout,
     __MINI_API_BASE_URL__: "https://mini.test",
     Behavior: (behavior: any) => behavior,
@@ -210,6 +215,7 @@ function runtime({ legacyRegExp = false }: RuntimeOptions = {}) {
     return instance;
   };
   return {
+    context,
     storage,
     wx,
     load,
@@ -303,6 +309,49 @@ test("native unsynced records stay scoped to their account and conflicts preserv
   store.writeLocal("draft", { title: "bob local" });
   app.signIn("alice");
   assert.equal(store.localDocument("draft").title, "alice local");
+});
+
+test("a stale current dictation overwrites the cloud copy instead of staying in conflict", async () => {
+  const app = runtime();
+  app.signIn();
+  const store = app.load("utils/storage");
+  const sent: any[] = [];
+  app.requests((options) => {
+    if (!options.data?.key)
+      options.success({
+        statusCode: 200,
+        data: {
+          key: "session",
+          revision: 63,
+          value: { id: "phone" },
+          updatedAt: 1,
+        },
+      });
+    else {
+      sent.push(options.data);
+      if (options.data.revision !== 63)
+        options.success({ statusCode: 409, data: { error: "冲突" } });
+      else
+        options.success({
+          statusCode: 200,
+          data: {
+            key: "session",
+            revision: 64,
+            value: options.data.value,
+            updatedAt: 2,
+          },
+        });
+    }
+    options.complete();
+  });
+  store.writeLocal("session", { id: "here" });
+  await store.syncDocument("session");
+  assert.deepEqual(
+    sent.map((data) => data.revision),
+    [0, 63],
+  );
+  assert.equal(store.dirty("session"), false);
+  assert.equal(store.localDocument("session").id, "here");
 });
 
 test("in-flight cloud saves cannot erase edits typed after submission", async () => {
@@ -1639,4 +1688,444 @@ test("punctuated ASR controls dictation and grading works on a phone without Uni
   ])
     assert.doesNotThrow(() => app.page(name));
   await flush();
+});
+
+test("a slow read never replaces a newer revision synced meanwhile", async () => {
+  const app = runtime();
+  app.signIn();
+  const store = app.load("utils/storage");
+  let slowRead: any;
+  app.requests((options) => {
+    if (options.method === "GET") slowRead = options;
+    else {
+      options.success({
+        statusCode: 200,
+        data: { key: "wrong", revision: 6, value: ["kept"], updatedAt: 2 },
+      });
+      options.complete();
+    }
+  });
+  const reading = store.readDocument("wrong");
+  await flush();
+  await store.saveDocument("wrong", ["kept"]);
+  slowRead.success({
+    statusCode: 200,
+    data: {
+      key: "wrong",
+      revision: 5,
+      value: ["removed", "kept"],
+      updatedAt: 1,
+    },
+  });
+  slowRead.complete();
+  assert.deepEqual(await reading, ["kept"]);
+  assert.deepEqual(store.localDocument("wrong"), ["kept"]);
+});
+
+test("syncAll keeps syncing after one document fails and reports the failures", async () => {
+  const app = runtime();
+  app.signIn();
+  const store = app.load("utils/storage");
+  store.writeLocal("history:a", { n: 1 });
+  store.writeLocal("draft", { n: 2 });
+  store.writeLocal("wrong", [1]);
+  const synced: string[] = [];
+  app.requests((options) => {
+    const key = options.data.key;
+    if (key === "history:a")
+      options.success({ statusCode: 409, data: { error: "冲突" } });
+    else {
+      synced.push(key);
+      options.success({
+        statusCode: 200,
+        data: { key, revision: 1, value: options.data.value, updatedAt: 1 },
+      });
+    }
+    options.complete();
+  });
+  await assert.rejects(store.syncAll(), (error: any) => error.status === 409);
+  assert.deepEqual(synced.sort(), ["draft", "wrong"]);
+  assert.equal(store.dirtyCount(), 1);
+});
+
+test("a record deleted while its upload is in flight stays deleted", async () => {
+  const app = runtime();
+  app.signIn();
+  const store = app.load("utils/storage");
+  store.writeLocal("history:x", { n: 1 });
+  let upload: any;
+  app.requests((options) => {
+    if (options.method === "DELETE") {
+      options.success({ statusCode: 200, data: {} });
+      options.complete();
+    } else upload = options;
+  });
+  const syncing = store.syncDocument("history:x");
+  await flush();
+  await flush();
+  await store.deleteDocument("history:x", 0);
+  upload.success({
+    statusCode: 200,
+    data: { key: "history:x", revision: 1, value: { n: 1 }, updatedAt: 1 },
+  });
+  upload.complete();
+  await syncing;
+  assert.equal(store.localDocument("history:x"), null);
+});
+
+test("an expired session sends the user to login once and returns to the page", async () => {
+  const app = runtime();
+  app.signIn();
+  const api = app.load("utils/api"),
+    ui = app.load("utils/ui");
+  const global = ui.openPage.constructor("return this")();
+  global.getCurrentPages = () => [
+    { route: "pages/home/index", options: {} },
+    { route: "pages/result/index", options: { id: "r 1" } },
+  ];
+  const destinations: string[] = [];
+  app.wx.navigateTo = app.wx.switchTab = (options: any) =>
+    destinations.push(options.url);
+  app.requests((options) => {
+    options.success({ statusCode: 401, data: { error: "登录已过期" } });
+    options.complete();
+  });
+  await Promise.allSettled([
+    api.request("data?key=draft"),
+    api.request("data?key=wrong"),
+  ]);
+  assert.equal(api.signedIn(), false);
+  app.signIn();
+  ui.continueAfterLogin();
+  assert.deepEqual(destinations, [
+    "/pages/profile/index",
+    "/pages/result/index?id=r%201",
+  ]);
+});
+
+test("a remembered login destination expires and is dropped by a later login prompt", () => {
+  const app = runtime(),
+    ui = app.load("utils/ui");
+  const destinations: string[] = [];
+  app.wx.navigateTo = app.wx.switchTab = (options: any) =>
+    destinations.push(options.url);
+  const clock = ui.openPage.constructor("return this")().Date;
+  const realNow = clock.now;
+  try {
+    ui.requireLogin("/pages/editor/index?new=1");
+    clock.now = () => realNow() + 11 * 60 * 1000;
+    app.signIn();
+    ui.continueAfterLogin();
+  } finally {
+    clock.now = realNow;
+  }
+  app.storage.delete("tingjian:auth:v1");
+  ui.requireLogin("/pages/editor/index?new=1");
+  ui.requireLogin("/pages/library/index");
+  app.signIn();
+  ui.continueAfterLogin();
+  assert.deepEqual(destinations, [
+    "/pages/profile/index",
+    "/pages/home/index",
+    "/pages/profile/index",
+    "/pages/profile/index",
+    "/pages/home/index",
+  ]);
+});
+
+test("opening a page that is already in the stack goes back and replaces it", () => {
+  const app = runtime(),
+    ui = app.load("utils/ui");
+  const global = ui.openPage.constructor("return this")();
+  const calls: string[] = [];
+  global.getCurrentPages = () => [
+    { route: "pages/home/index" },
+    { route: "pages/editor/index" },
+    { route: "pages/result/index" },
+  ];
+  app.wx.navigateBack = (options: any) => {
+    calls.push(`back ${options.delta}`);
+    options.success();
+  };
+  app.wx.redirectTo = (options: any) => calls.push(`redirect ${options.url}`);
+  app.wx.navigateTo = (options: any) => calls.push(`open ${options.url}`);
+  ui.openPage("/pages/editor/index?new=1");
+  ui.openPage("/pages/practice/index?autostart=1");
+  global.getCurrentPages = () =>
+    Array.from({ length: 9 }, () => ({ route: "pages/home/index" }));
+  ui.openPage("/pages/practice/index");
+  assert.deepEqual(calls, [
+    "back 1",
+    "redirect /pages/editor/index?new=1",
+    "open /pages/practice/index?autostart=1",
+    "redirect /pages/practice/index",
+  ]);
+});
+
+test("finishing offline keeps history locally and still opens the result page", async () => {
+  const app = runtime();
+  app.signIn();
+  app.requests((options) => {
+    options.fail({ errMsg: "request:fail network unavailable" });
+    options.complete?.();
+  });
+  const page = app.page("practice"),
+    domain = app.load("shared"),
+    store = app.load("utils/storage");
+  page.session = {
+    id: "offline-finish",
+    items: [domain.newItem("apple")],
+    phase: "completed",
+    index: 1,
+    round: 1,
+    settings: domain.defaults,
+    started: 1,
+  };
+  store.writeLocal("session", page.session);
+  let opened = "";
+  app.wx.redirectTo = (options: any) => {
+    opened = options.url;
+    options.success?.();
+  };
+  await page.finish();
+  assert.match(opened, /result\/index\?id=offline-finish/);
+  const history = store.localDocument("history:offline-finish");
+  assert.equal(history.results[0].reason, "尚未核对");
+  assert.equal(store.dirty("history:offline-finish"), true);
+  assert.equal(page.data.syncError, "");
+});
+
+test("leaving the result page with unsaved checks merges wrong words in the background", async () => {
+  const app = runtime();
+  app.signIn();
+  echoDocuments(app);
+  const page = resultFixture(app),
+    store = app.load("utils/storage");
+  store.writeLocal("wrong", []);
+  page.assess(tap({ index: 1, status: "wrong" }));
+  assert.equal(page.data.pending, true);
+  page.onUnload();
+  for (let i = 0; i < 10; i++) await flush();
+  assert.deepEqual(
+    copy(store.localDocument("wrong").map((item: any) => item.answer)),
+    ["banana"],
+  );
+  assert.equal(store.dirty("wrong"), false);
+  assert.equal(store.dirty(page.key), false);
+});
+
+test("unchecked placeholder rows say they are not checked yet instead of unsure", () => {
+  const app = runtime();
+  app.signIn();
+  const page = resultFixture(app);
+  page.render();
+  assert.match(page.data.rows[0].note, /尚未核对/);
+  page.record.results[0] = {
+    recognized: "aple",
+    status: "待确认",
+    confirmed: false,
+    reason: "字迹模糊",
+  };
+  page.render();
+  assert.match(page.data.rows[0].note, /不太确定/);
+});
+
+test("previewing the answer photo does not cancel a running recognition", () => {
+  const app = runtime();
+  app.signIn();
+  const page = resultFixture(app);
+  let cancelled = false;
+  page.scope = { cancel: () => (cancelled = true) };
+  page.setData({ photo: "local-photo", busy: true });
+  app.wx.previewImage = () => {};
+  page.preview();
+  page.onHide();
+  assert.equal(cancelled, false);
+  page.onShow();
+  page.onHide();
+  assert.equal(cancelled, true);
+});
+
+test("audio interruption offers a voice retry and resumes listening when it ends", async () => {
+  const { app, page } = voiceFixture();
+  let begin: any, end: any;
+  app.wx.onAudioInterruptionBegin = (fn: any) => (begin = fn);
+  app.wx.onAudioInterruptionEnd = (fn: any) => (end = fn);
+  app.wx.offAudioInterruptionEnd = () => {};
+  page.interrupt = () => page.interrupted();
+  page.interruptEnd = () => page.resumeAfterInterruption();
+  app.wx.onAudioInterruptionBegin(page.interrupt);
+  app.wx.onAudioInterruptionEnd(page.interruptEnd);
+  let started = 0;
+  page.startListening = async () => {
+    started++;
+  };
+  begin();
+  assert.match(page.data.voiceError, /打断/);
+  assert.equal(page.session.phase, "waiting");
+  end();
+  assert.equal(started, 1);
+  page.onUnload();
+  await flush();
+});
+
+test("first practice explains voice control before asking for the microphone", async () => {
+  const app = runtime();
+  app.signIn();
+  const domain = app.load("shared"),
+    store = app.load("utils/storage"),
+    work = app.load("utils/workspace");
+  store.writeLocal("session", {
+    id: "intro",
+    items: [domain.newItem("apple")],
+    phase: "paused",
+    index: 0,
+    round: 1,
+    settings: domain.defaults,
+    started: 1,
+  });
+  let asked = 0;
+  app.wx.authorize = (options: any) => {
+    asked++;
+    options.success();
+  };
+  const page = app.page("practice");
+  page.visible = true;
+  await page.onLoad({});
+  assert.equal(page.data.voiceIntro, true);
+  assert.equal(page.data.voiceEnabled, false);
+  assert.equal(asked, 0);
+  page.skipVoice();
+  assert.equal(page.data.voiceIntro, false);
+  assert.equal(work.readWork("voice-enabled"), false);
+  page.onUnload();
+  await flush();
+});
+
+test("home offers the grade-level theme picker once and remembers the choice", () => {
+  const app = runtime();
+  const page = app.page("home");
+  page.onShow();
+  assert.equal(page.data.askTheme, true);
+  assert.equal(page.data.loggedIn, false);
+  page.chooseTheme({ currentTarget: { dataset: { theme: "kids" } } });
+  assert.equal(page.data.askTheme, false);
+  assert.equal(page.data.theme, "kids");
+  assert.equal(app.storage.get("tingjian:theme:v1"), "kids");
+  page.onShow();
+  assert.equal(page.data.askTheme, false);
+  const skipped = runtime().page("home");
+  skipped.onShow();
+  skipped.chooseTheme({ currentTarget: { dataset: {} } });
+  skipped.onShow();
+  assert.equal(skipped.data.askTheme, false);
+  assert.equal(skipped.data.theme, "std");
+});
+
+test("profile tells an offline signed-out user the network is down, not the service", async () => {
+  const app = runtime();
+  const page = app.page("profile");
+  app.requests((request) => {
+    request.fail({ errMsg: "network unavailable" });
+    request.complete();
+  });
+  await page.refresh();
+  assert.equal(page.data.offline, true);
+  app.requests((request) => {
+    request.success({ statusCode: 503, data: { error: "维护中" } });
+    request.complete();
+  });
+  await page.refresh();
+  assert.equal(page.data.offline, false);
+});
+
+test("a response without a status code is treated as a dropped connection", async () => {
+  const app = runtime();
+  app.signIn();
+  app.requests((options) => {
+    options.success({ data: undefined });
+    options.complete?.();
+  });
+  const api = app.load("utils/api");
+  await assert.rejects(api.request("data?key=session"), (error: any) => {
+    assert.equal(error.status, 0);
+    return true;
+  });
+});
+
+test("WeChat speech is tried first, cached, and skipped when off, too long or over quota", async () => {
+  const app = runtime();
+  app.signIn();
+  const calls: any[] = [];
+  let retcode = 0;
+  app.context.requirePlugin = (name: string) => {
+    assert.equal(name, "WechatSI");
+    return {
+      textToSpeech(options: any) {
+        calls.push(options);
+        setImmediate(() =>
+          retcode === 0
+            ? options.success({
+                retcode: 0,
+                filename: `https://ae.weixin.qq.com/${calls.length}.mp3`,
+                expired_time: Math.floor(Date.now() / 1000) + 10800,
+              })
+            : options.success({ retcode, filename: "", expired_time: 0 }),
+        );
+      },
+    };
+  };
+  let wechat = true;
+  app.requests((options) => {
+    options.success({
+      statusCode: 200,
+      data: {
+        user: { id: "alice" },
+        quota: { day: "d", used: 0, limit: 200, remaining: 200 },
+        ttsBackend: "tencent",
+        voices: [],
+        revision: "r",
+        config: {},
+        speech: { wechat },
+      },
+    });
+    options.complete?.();
+  });
+  const api = app.load("utils/api");
+  const speech = app.load("utils/speech");
+  await api.bootstrap();
+  assert.equal(
+    await speech.wechatSpeechUrl("apple", "Auto"),
+    "https://ae.weixin.qq.com/1.mp3",
+  );
+  assert.equal(calls[0].lang, "en_US");
+  // A repeat of the same word reuses the link instead of spending quota.
+  assert.equal(
+    await speech.wechatSpeechUrl("apple", "Auto"),
+    "https://ae.weixin.qq.com/1.mp3",
+  );
+  assert.equal(calls.length, 1);
+  await speech.wechatSpeechUrl("苹果", "Auto");
+  assert.equal(calls[1].lang, "zh_CN");
+  assert.equal(await speech.wechatSpeechUrl("长".repeat(51), "Auto"), null);
+  assert.equal(calls.length, 2);
+  retcode = -40001;
+  assert.equal(await speech.wechatSpeechUrl("banana", "Auto"), null);
+  retcode = 0;
+  // Over quota: the server voice is used for a while without asking again.
+  assert.equal(await speech.wechatSpeechUrl("cherry", "Auto"), null);
+  assert.equal(calls.length, 3);
+  wechat = false;
+  const fresh = runtime();
+  fresh.signIn();
+  fresh.context.requirePlugin = app.context.requirePlugin;
+  fresh.requests((options) => {
+    options.success({ statusCode: 200, data: { speech: { wechat: false } } });
+    options.complete?.();
+  });
+  await fresh.load("utils/api").bootstrap();
+  assert.equal(
+    await fresh.load("utils/speech").wechatSpeechUrl("apple", "Auto"),
+    null,
+  );
 });

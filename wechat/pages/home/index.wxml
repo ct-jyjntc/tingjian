@@ -1,38 +1,125 @@
-<view class="page tab-page home">
-  <view class="masthead between"
-    ><view class="brand-lockup"
-      ><view class="brand-emblem"
-        ><view></view><view></view><view></view><view></view></view
-      ><view class="wordmark">听见</view
-      ><view class="brand-caption">每次练习，都有进步</view></view
-    ><button
-      class="profile-shortcut"
-      hover-class="tap-feedback"
-      bindtap="profile"
-      aria-label="我的账号"
-    >
-      <image src="/assets/user.png" mode="aspectFit" /></button
-  ></view>
-  <view class="hero-card task-hero">
-    <view class="hero-tag"
-      ><view class="tag-dot"></view>{{active ? '上次的进度已保留' : hasDraft ?
-      '从熟悉的内容继续' : '今天，练一点新知'}}</view
-    >
-    <view class="hero-copy"
-      ><view class="hero-title"
-        >{{active ? '继续上次听写' : hasDraft ? '清单准备好了' :
-        '我来读，\n你慢慢写。'}}</view
-      ><view class="hero-description"
-        >{{active ? '当前第 ' + activeProgress + ' 项' : hasDraft ? draftTitle +
-        ' · ' + draftCount + ' 项' : '拍下课本，或输入想练的内容'}}</view
-      ></view
-    >
+<page-meta
+  page-style="{{themeStyle}}"
+  background-color="{{themeBackground}}"
+  root-background-color="{{themeBackground}}"
+/>
+<view class="page tab-page home theme-{{theme}}">
+  <!-- 顶部问候：小学是小听头像，中学是声波标志，普通是时段问候 -->
+  <view class="hi">
     <image
-      class="hero-art"
-      src="/assets/study-still-life.png"
+      wx:if="{{theme === 'kids'}}"
+      class="hi-avatar"
+      src="/assets/mascot-kids-happy.png"
       mode="aspectFit"
       aria-hidden="true"
     />
+    <view wx:elif="{{theme === 'teen'}}" class="hi-logo" aria-hidden="true"
+      ><view></view><view></view><view></view><view></view
+    ></view>
+    <view class="hi-copy"
+      ><view wx:if="{{theme === 'std'}}" class="hi-small">{{greeting}}</view
+      ><view class="hi-title display">{{copy.hello}}</view
+      ><view wx:if="{{copy.helloSub}}" class="hi-small">{{copy.helloSub}}</view></view
+    >
+    <view wx:if="{{loggedIn && streak > 0}}" class="streak"
+      ><text class="streak-icon" aria-hidden="true">{{theme === 'kids' ? '⭐' : theme === 'teen' ? '🔥' : ''}}</text
+      ><view wx:if="{{theme === 'std'}}" class="streak-sun" aria-hidden="true"></view
+      >连续 {{streak}} 天</view
+    >
+  </view>
+
+  <view wx:if="{{askTheme}}" class="card theme-ask" role="group" aria-label="选择界面风格"
+    ><view class="section-title">选一个适合你的样子</view
+    ><view class="small muted">只影响外观，之后可以在「我的」里随时换</view
+    ><view class="theme-ask-options"
+      ><button
+        wx:for="{{themes}}"
+        wx:key="id"
+        class="theme-ask-option {{theme === item.id ? 'active' : ''}}"
+        hover-class="tap-feedback"
+        data-theme="{{item.id}}"
+        bindtap="chooseTheme"
+        aria-label="{{item.name}}：{{item.description}}"
+        ><view class="theme-ask-swatches" aria-hidden="true"
+          ><view
+            wx:for="{{item.swatches}}"
+            wx:for-item="color"
+            wx:key="*this"
+            style="background: {{color}}"
+          ></view></view
+        ><view class="theme-ask-name">{{item.name}}</view
+        ><view class="theme-ask-sub">{{item.audience}}</view></button
+      ></view
+    ><button class="plain mini theme-ask-skip" hover-class="tap-feedback" bindtap="chooseTheme">
+      先不选
+    </button></view
+  >
+  <view wx:if="{{notice}}" class="notice-bar" role="status"
+    ><text class="notice-mark" aria-hidden="true">📢</text
+    ><text class="notice-text">{{notice}}</text></view
+  >
+  <view wx:if="{{!loggedIn}}" class="card login-card between"
+    ><view class="grow"
+      ><view class="login-card-title">登录后开始练习</view
+      ><view class="small muted">清单、听写记录和错词会保存在你的微信账号下</view></view
+    ><button class="primary mini login-card-button" hover-class="tap-feedback" bindtap="goLogin">
+      去登录
+    </button></view
+  >
+  <view class="hero-card task-hero {{active ? 'is-active' : ''}}">
+    <!-- 装饰：只用色块与吉祥物，不影响内容 -->
+    <block wx:if="{{theme === 'std'}}"
+      ><view class="deco s1"></view><view class="deco s2"></view
+      ><view class="deco s3 bob"></view><view class="deco s4 bob"></view
+    ></block>
+    <view wx:elif="{{theme === 'teen'}}" class="deco ring-deco"></view>
+    <block wx:else
+      ><view class="deco k1"></view><view class="deco k2"></view
+      ><image
+        class="hero-mascot bob"
+        src="/assets/mascot-kids-listen.png"
+        mode="aspectFit"
+        aria-hidden="true"
+    /></block>
+
+    <view class="hero-row"
+      ><text class="hero-tag"
+        >{{active ? copy.heroTag : hasDraft ? copy.draftTag : copy.emptyTag}}</text
+      ><text wx:if="{{active && theme === 'teen'}}" class="hero-kept"
+        >已保留进度</text
+      ></view
+    >
+    <view class="hero-title display"
+      >{{active ? copy.activeTitle : hasDraft ? draftTitle : copy.emptyTitle}}</view
+    >
+    <view class="hero-description"
+      >{{active ? activeMeta : hasDraft ? draftCount + ' 项 · 可继续编辑' :
+      copy.emptyDescription}}</view
+    >
+
+    <!-- 进度：小学闯关小路 / 中学声波条 / 普通圆点 -->
+    <view wx:if="{{active && theme === 'kids'}}" class="level-path" aria-hidden="true"
+      ><block wx:for="{{path}}" wx:key="index"
+        ><view wx:if="{{item.link !== 'none'}}" class="path-link {{item.link}}"></view
+        ><view class="path-node {{item.kind}}">{{item.label}}</view></block
+      ></view
+    >
+    <view wx:elif="{{active && theme === 'teen'}}" class="wave" aria-hidden="true"
+      ><view
+        wx:for="{{progress}}"
+        wx:key="index"
+        class="wave-bar {{item.state}}"
+        style="height: {{item.height}}%"
+      ></view
+    ></view>
+    <view wx:elif="{{active}}" class="dots" aria-hidden="true"
+      ><view
+        wx:for="{{progress}}"
+        wx:key="index"
+        class="dot {{item.state}}"
+      ></view
+    ></view>
+
     <view class="hero-action"
       ><button
         wx:if="{{active}}"
@@ -40,14 +127,14 @@
         hover-class="tap-feedback"
         bindtap="continuePractice"
       >
-        <text>继续听写</text><text>→</text></button
+        {{copy.continueLabel}}</button
       ><button
         wx:elif="{{hasDraft}}"
         class="primary hero-button"
         hover-class="tap-feedback"
         bindtap="continueDraft"
       >
-        <text>查看清单</text><text>→</text></button
+        {{copy.draftLabel}}</button
       ><button
         wx:else
         class="primary hero-button"
@@ -57,10 +144,17 @@
         disabled="{{!!creating}}"
         loading="{{creating === 'camera'}}"
       >
-        <text>拍照开始</text><text>→</text>
-      </button></view
+        {{copy.emptyLabel}}
+      </button
+      ><view
+        wx:if="{{active && theme === 'teen'}}"
+        class="percent-ring"
+        aria-label="已完成 {{activePercent}}%"
+        ><text>{{activePercent}}%</text></view
+      ></view
     >
   </view>
+
   <view wx:if="{{loading}}" class="refresh-hint"
     ><view class="loading-indicator"></view>正在读取上次的练习…</view
   >
@@ -85,94 +179,128 @@
     ><text>→</text>
   </button>
   <button
-    wx:if="{{hasDraft && (active || hasNewDraft)}}"
+    wx:if="{{hasDraft && active}}"
     class="resume-card between"
     bindtap="continueDraft"
     hover-class="tap-feedback"
   >
-    <image class="ui-icon" src="/assets/book-active.png" /><view class="grow"
+    <view class="resume-icon">≡</view
+    ><view class="grow"
       ><view class="resume-title">{{draftTitle}}</view
       ><view class="small muted"
         >上次的清单 · {{draftCount}} 项，可继续编辑</view
       ></view
     ><text>→</text>
   </button>
+
   <view class="section-heading between"
     ><view class="section-title"
-      >{{hasNewDraft ? "继续录入内容" : "准备新的听写"}}</view
+      >{{hasNewDraft ? "继续录入内容" : copy.newSection}}</view
     ><text class="section-note"
-      >{{hasNewDraft ? "加入正在准备的新清单" : "选一种录入方式"}}</text
+      >{{hasNewDraft ? "加入正在准备的新清单" : copy.newNote}}</text
     ></view
   >
   <view class="entry-grid">
     <button
-      class="entry-card"
+      class="entry-card entry-a"
       hover-class="tap-feedback"
       data-source="camera"
       bindtap="newDraft"
       loading="{{creating === 'camera'}}"
       disabled="{{!!creating}}"
     >
-      <view class="entry-icon camera-tint"
-        ><image src="/assets/camera.png" /></view
-      ><view class="entry-title">拍照</view
-      ><view class="entry-caption">课本 / 词表</view>
+      <view class="entry-icon"
+        ><text wx:if="{{theme === 'kids'}}" aria-hidden="true">📷</text
+        ><image
+          wx:else
+          src="/assets/camera{{theme === 'teen' ? '-active' : '-warm'}}.png"
+      /></view
+      ><view class="entry-text"
+        ><view class="entry-title">{{copy.entries[0].title}}</view
+        ><view class="entry-caption">{{copy.entries[0].caption}}</view></view
+      >
     </button>
     <button
-      class="entry-card"
+      class="entry-card entry-b"
       hover-class="tap-feedback"
       data-source="album"
       bindtap="newDraft"
       loading="{{creating === 'album'}}"
       disabled="{{!!creating}}"
     >
-      <view class="entry-icon album-tint"
-        ><image src="/assets/album.png" /></view
-      ><view class="entry-title">选照片</view
-      ><view class="entry-caption">从相册导入</view>
+      <view class="entry-icon"
+        ><text wx:if="{{theme === 'kids'}}" aria-hidden="true">🖼️</text
+        ><image wx:else src="/assets/album{{theme === 'teen' ? '-blue' : ''}}.png"
+      /></view
+      ><view class="entry-text"
+        ><view class="entry-title">{{copy.entries[1].title}}</view
+        ><view class="entry-caption">{{copy.entries[1].caption}}</view></view
+      >
     </button>
     <button
-      class="entry-card"
+      class="entry-card entry-c"
       hover-class="tap-feedback"
       data-source="text"
       bindtap="newDraft"
       loading="{{creating === 'text'}}"
       disabled="{{!!creating}}"
     >
-      <view class="entry-icon pen-tint"><image src="/assets/pen.png" /></view
-      ><view class="entry-title">输入文字</view
-      ><view class="entry-caption">输入 / 粘贴</view>
+      <view class="entry-icon"
+        ><text wx:if="{{theme === 'kids'}}" aria-hidden="true">✏️</text
+        ><image wx:else src="/assets/pen-blue.png"
+      /></view
+      ><view class="entry-text"
+        ><view class="entry-title">{{copy.entries[2].title}}</view
+        ><view class="entry-caption">{{copy.entries[2].caption}}</view></view
+      >
     </button>
   </view>
+
   <view class="section-heading between"
-    ><view class="section-title">练习与复习</view
+    ><view class="section-title">{{copy.reviewSection}}</view
     ><button
       class="plain mini section-link"
       bindtap="library"
       hover-class="tap-feedback"
     >
-      查看全部 →
+      {{copy.reviewLink}}
     </button></view
   >
   <view class="practice-grid"
-    ><button class="practice-tile" bindtap="library" hover-class="tap-feedback">
-      <view class="tile-top">听写记录<text>↗</text></view
-      ><view class="tile-count"
-        >{{loggedIn ? historyCount : '—'}}<text>份</text></view
-      ><view class="tile-caption">回看答案与核查结果</view
-      ><view class="mini-book" aria-hidden="true"
-        ><view></view><view></view
-      ></view></button
+    ><button class="practice-tile history-tile" bindtap="library" hover-class="tap-feedback">
+      <view class="tile-mark" aria-hidden="true"
+        ><text wx:if="{{theme === 'kids'}}">📚</text
+        ><text wx:elif="{{theme === 'teen'}}">📼</text
+        ><block wx:else
+          ><view class="mark-circle blue"></view><view class="mark-half"></view></block
+      ></view
+      ><view class="tile-body"
+        ><view class="tile-label">{{copy.historyLabel}}</view
+        ><view class="tile-count"
+          >{{loggedIn ? historyCount : '—'}}<text>{{copy.historyUnit}}</text></view
+        ></view
+      ></button
     ><button
       class="practice-tile wrong-tile"
       bindtap="wrongLibrary"
       hover-class="tap-feedback"
     >
-      <view class="tile-top">错词复习<text>↗</text></view
-      ><view class="tile-count"
-        >{{loggedIn ? wrongCount : '—'}}<text>个</text></view
-      ><view class="tile-caption">选择想练的词，再练一次</view
-      ><view class="review-star" aria-hidden="true">✦</view>
+      <view class="tile-mark" aria-hidden="true"
+        ><image
+          wx:if="{{theme === 'kids'}}"
+          class="tile-monster"
+          src="/assets/monster-2.png"
+          mode="aspectFit"
+        /><text wx:elif="{{theme === 'teen'}}">🎯</text
+        ><block wx:else
+          ><view class="mark-circle red"></view><view class="mark-dot"></view></block
+      ></view
+      ><view class="tile-body"
+        ><view class="tile-label">{{copy.wrongLabel}}</view
+        ><view class="tile-count"
+          >{{loggedIn ? wrongCount : '—'}}<text>{{copy.wrongUnit}}</text></view
+        ></view
+      >
     </button></view
   >
   <view class="home-signoff"

@@ -1,6 +1,6 @@
 import type { Item } from "../shared";
 import { readWork, saveWork, hasWork, type EditorWork } from "./workspace";
-import { confirm } from "./ui";
+import { confirm, openPage } from "./ui";
 
 /** Reviewing never clears the current draft before the user starts the new list. */
 export async function prepareReview(items: Item[], title: string) {
@@ -22,6 +22,6 @@ export async function prepareReview(items: Item[], title: string) {
     },
     input: "",
   });
-  wx.navigateTo({ url: "/pages/editor/index?new=1" });
+  openPage("/pages/editor/index?new=1");
   return true;
 }

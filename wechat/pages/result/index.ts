@@ -23,16 +23,150 @@ import {
   type InputEvent,
   type TapEvent,
 } from "../../utils/ui";
+import {
+  applyTheme,
+  currentTheme,
+  themeTokens,
+  type ThemeId,
+} from "../../utils/theme";
+import { starCount } from "../../utils/activity";
 
 type ResultView = Grading & {
   id: string;
   number: number;
   answer: string;
   spoken: string;
+  kind: "pending" | "correct" | "wrong" | "missing";
+  note: string;
 };
+
+// 各主题的文案；结构和规则相同，只换说法。
+const copy: Record<ThemeId, Record<string, string>> = {
+  std: {
+    correctLabel: "正确",
+    wrongLabel: "错误",
+    pendingLabel: "待核对",
+    filterPending: "待核对",
+    filterWrong: "错误",
+    filterAll: "全部",
+    rules: "规则",
+    scanTitle: "拍答案纸，自动比对",
+    scanNote: "手写识别后由你确认",
+    scanGo: "扫描",
+    scanChange: "换照片",
+    seen: "识别为",
+    correctNote: "写对了",
+    wrongNote: "写错了",
+    missingNote: "漏写",
+    save: "保存",
+    review: "复习 {n} 个错词",
+    quickCorrect: "对",
+    quickWrong: "错",
+    quickMissing: "漏",
+  },
+  kids: {
+    correctLabel: "对",
+    wrongLabel: "错",
+    pendingLabel: "待核对",
+    filterPending: "待核对",
+    filterWrong: "写错的",
+    filterAll: "全部",
+    rules: "规则",
+    scanTitle: "拍下我的本子",
+    scanNote: "小听帮你认字，你来确认",
+    scanGo: "拍照",
+    scanChange: "换一张",
+    seen: "小听看到",
+    correctNote: "写对啦",
+    wrongNote: "写错了",
+    missingNote: "没写",
+    save: "保存",
+    review: "去复习 {n} 个错词 ▶",
+    quickCorrect: "✓",
+    quickWrong: "✗",
+    quickMissing: "没写",
+  },
+  teen: {
+    correctLabel: "对",
+    wrongLabel: "错",
+    pendingLabel: "待核对",
+    filterPending: "待核对",
+    filterWrong: "错",
+    filterAll: "全部",
+    rules: "规则",
+    scanTitle: "拍答案纸，自动比对",
+    scanNote: "手写识别后由你确认 · 可选",
+    scanGo: "扫描",
+    scanChange: "换照片",
+    seen: "识别",
+    correctNote: "正确",
+    wrongNote: "写错了",
+    missingNote: "漏写",
+    save: "保存",
+    review: "去复习 {n} 个错词 →",
+    quickCorrect: "对",
+    quickWrong: "错",
+    quickMissing: "漏",
+  },
+};
+// Unconfirmed rows explain the recognizer's verdict; unreadable never counts as wrong.
+const pendingNotes: Record<string, string> = {
+  无法辨认: "认不出，不算错，请对照纸面",
+  待确认: "不太确定，请对照纸面",
+  正确: "识别与答案一致，确认后算对",
+  错误: "识别与答案不同，请对照纸面",
+};
+/**
+ * 保存核对结果：已核对的词先从错词本移出，确认写错/漏写的再加回去，然后同步记录和错词本。
+ * onStep 告诉调用方当前在同步哪一份，用于冲突处理。
+ */
+async function persistResult(
+  key: string,
+  record: HistoryDocument,
+  onStep: (key: string) => void = () => {},
+) {
+  const wrong = (await readDocument<Item[]>("wrong")) || [];
+  const sessionIds = new Set(
+    record.session.items
+      .filter((_, index) => record.results[index].confirmed)
+      .map((item) => item.id),
+  );
+  const next = wrong.filter((item) => !sessionIds.has(item.id));
+  record.results.forEach((result, index) => {
+    if (result.confirmed && ["错误", "漏写"].includes(result.status))
+      next.push(record.session.items[index]);
+  });
+  if (next.length > 300) throw new Error("错词本已满 300 项，请先整理后再保存");
+  writeLocal("wrong", next);
+  writeLocal(key, record);
+  onStep(key);
+  await syncDocument(key);
+  onStep("wrong");
+  await syncDocument("wrong");
+}
+// 听写刚结束生成的占位结果：还没拍答案，也没人工核对过。
+function isUnchecked(reason: string) {
+  return reason === "尚未核对" || reason === "尚未核查";
+}
 Page({
   behaviors: [formFocus],
+  onShow() {
+    this.previewing = false;
+    applyTheme(this);
+    const theme = currentTheme();
+    this.setData({ copy: copy[theme] }, () => {
+      if (this.record) this.render();
+      else this.drawRing();
+    });
+  },
   data: {
+    theme: "" as ThemeId | "",
+    copy: copy.std,
+    stars: 0,
+    stamp: "",
+    ringImage: "",
+    longestRun: 0,
+    reviewLabel: "",
     loading: true,
     error: "",
     rows: [] as ResultView[],
@@ -64,6 +198,7 @@ Page({
   key: "",
   scope: null as TaskScope | null,
   picking: false,
+  previewing: false,
   lastAssessment: null as { index: number; result: Grading } | null,
   conflictKey: "",
   async onLoad(options: Record<string, string | undefined>) {
@@ -85,14 +220,20 @@ Page({
         error: error instanceof Error ? error.message : "记录读取失败",
       });
     } finally {
-      this.setData({ loading: false });
+      this.setData({ loading: false }, () => this.drawRing());
     }
   },
   onHide() {
-    if (!this.picking) this.cancel();
+    if (!this.picking && !this.previewing) this.cancel();
   },
   onUnload() {
+    const leaving = this.record && !this.data.busy && this.data.pending;
     this.cancel();
+    // 直接返回也不丢核对结果：页面已经卸载，在后台合并错词并同步，不再更新界面。
+    if (leaving && this.record)
+      void persistResult(this.key, this.record)
+        .then(() => notify("核对结果已自动保存"))
+        .catch(() => {});
   },
   render(afterRender?: () => void) {
     if (!this.record) return;
@@ -104,16 +245,49 @@ Page({
     const correct = confirmed.filter(
       (result) => result.status === "正确",
     ).length;
+    const text = copy[currentTheme()];
+    let longestRun = 0;
+    results.reduce((run, result) => {
+      const next = result.confirmed && result.status === "正确" ? run + 1 : 0;
+      longestRun = Math.max(longestRun, next);
+      return next;
+    }, 0);
+    const stars = starCount(correct, confirmed.length);
+    const wrongCount = confirmed.length - correct;
     this.setData(
       {
+        stars,
+        stamp: !confirmed.length ? "" : stars >= 2 ? "真棒" : "加油",
+        longestRun,
+        reviewLabel: text.review.replace("{n}", String(wrongCount)),
         rows: results
-          .map((result, index) => ({
-            ...result,
-            id: session.items[index].id,
-            number: index + 1,
-            answer: session.items[index].answer,
-            spoken: session.items[index].spoken,
-          }))
+          .map((result, index) => {
+            const kind: ResultView["kind"] = !result.confirmed
+              ? "pending"
+              : result.status === "正确"
+                ? "correct"
+                : result.status === "漏写"
+                  ? "missing"
+                  : "wrong";
+            return {
+              ...result,
+              id: session.items[index].id,
+              number: index + 1,
+              answer: session.items[index].answer,
+              spoken: session.items[index].spoken,
+              kind,
+              note:
+                kind === "pending"
+                  ? !result.recognized.trim() && isUnchecked(result.reason)
+                    ? "尚未核对：拍答案纸，或逐项点对 / 错 / 漏"
+                    : pendingNotes[result.status] || ""
+                  : kind === "correct"
+                    ? text.correctNote
+                    : kind === "missing"
+                      ? text.missingNote
+                      : text.wrongNote,
+            };
+          })
           .filter(
             (result) =>
               result.number - 1 === this.data.editingIndex ||
@@ -139,8 +313,42 @@ Page({
           : "—",
         pending: dirty(this.key) || dirty("wrong"),
       },
-      afterRender,
+      () => {
+        this.drawRing();
+        afterRender?.();
+      },
     );
+  },
+  // 环形图用 canvas 2d 画：暖阳是正确/错误/待确认三段，中学是已核对正确率一段。
+  /** 圆环用 SVG 背景图画：不依赖 canvas 节点测量，主题切换和长列表下都清晰。 */
+  drawRing() {
+    const theme = this.data.theme;
+    if (!theme || theme === "kids" || !this.data.total || this.data.loading)
+      return;
+    const { total, correct, wrong, confirmed } = this.data;
+    const t = themeTokens(theme),
+      teen = theme === "teen",
+      line = teen ? 11 : 17,
+      radius = 50 - line / 2,
+      length = 2 * Math.PI * radius;
+    const segments: [number, string][] = teen
+      ? [[confirmed ? correct / confirmed : 0, t["--highlight"]]]
+      : [
+          [correct / total, t["--success"]],
+          [wrong / total, t["--danger"]],
+          [(total - confirmed) / total, t["--highlight"]],
+        ];
+    let offset = 0,
+      arcs = "";
+    for (const [share, color] of segments) {
+      if (share <= 0) continue;
+      const dash = Math.min(1, share) * length;
+      arcs += `<circle cx="50" cy="50" r="${radius}" fill="none" stroke="${color}" stroke-width="${line}" stroke-dasharray="${dash} ${length}" stroke-dashoffset="${-offset}" transform="rotate(-90 50 50)"/>`;
+      offset += dash;
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="${radius}" fill="none" stroke="${teen ? "#2c2e3d" : t["--line"]}" stroke-width="${line}"/>${arcs}</svg>`;
+    const ringImage = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+    if (ringImage !== this.data.ringImage) this.setData({ ringImage });
   },
   changed() {
     if (!this.record) return;
@@ -164,7 +372,15 @@ Page({
     }
   },
   preview() {
-    if (this.data.photo) wx.previewImage({ urls: [this.data.photo] });
+    if (!this.data.photo) return;
+    // 预览会触发 onHide；识别进行中看照片不应取消识别。
+    this.previewing = true;
+    wx.previewImage({
+      urls: [this.data.photo],
+      fail: () => {
+        this.previewing = false;
+      },
+    });
   },
   toggleRules() {
     this.setData({ showRules: !this.data.showRules });
@@ -190,7 +406,7 @@ Page({
         this.record.results.some((result) => result.confirmed) &&
         !(await confirm(
           "重新识别答案？",
-          "将替换识别文字与核查标记。取消则保留当前结果。",
+          "将替换识别文字与核对标记。取消则保留当前结果。",
           "重新识别",
         ))
       )
@@ -226,7 +442,7 @@ Page({
             recognized: "",
             status: "待确认",
             confirmed: false,
-            reason: "缺少唯一对应关系，请人工核查",
+            reason: "缺少唯一对应关系，请人工核对",
           };
         return {
           recognized: match.recognized,
@@ -247,7 +463,7 @@ Page({
       });
       this.changed();
       this.setData({
-        message: data.warning || "请对照照片核查，识别不清的项目可以稍后处理。",
+        message: data.warning || "请对照照片核对，识别不清的项目可以稍后处理。",
         reviewFilter: "pending",
         editingIndex: -1,
       });
@@ -350,7 +566,7 @@ Page({
       if (
         !(await confirm(
           `确认这 ${count} 项都写对了？`,
-          "请先逐项对照纸面与题号。只确认识别为正确的项目，错误和无法辨认的项目仍需单独核查。",
+          "请先逐项对照纸面与题号。只确认识别为正确的项目，错误和无法辨认的项目仍需单独核对。",
           "已核对无误",
         ))
       )
@@ -452,32 +668,16 @@ Page({
       syncConflict: false,
     });
     try {
-      const wrong = (await readDocument<Item[]>("wrong")) || [];
-      const sessionIds = new Set(
-        this.record.session.items
-          .filter((_, index) => this.record!.results[index].confirmed)
-          .map((item) => item.id),
-      );
-      const next = wrong.filter((item) => !sessionIds.has(item.id));
-      this.record.results.forEach((result, index) => {
-        if (result.confirmed && ["错误", "漏写"].includes(result.status))
-          next.push(this.record!.session.items[index]);
+      await persistResult(this.key, this.record, (key) => {
+        this.conflictKey = key;
       });
-      if (next.length > 300)
-        throw new Error("错词本已满 300 项，请先整理后再保存");
-      writeLocal("wrong", next);
-      writeLocal(this.key, this.record);
-      this.conflictKey = this.key;
-      await syncDocument(this.key);
-      this.conflictKey = "wrong";
-      await syncDocument("wrong");
       this.conflictKey = "";
       this.clearUndo();
       this.render();
       notify(
         this.data.remaining
-          ? `已保存，还有 ${this.data.remaining} 项可稍后核查`
-          : "核查完成，错词已整理",
+          ? `已保存，还有 ${this.data.remaining} 项可稍后核对`
+          : "核对完成，错词已整理",
       );
       return true;
     } catch (error) {
@@ -502,7 +702,7 @@ Page({
           wrongConflict ? "合并云端错词本？" : "载入云端记录？",
           wrongConflict
             ? "先载入最新错词本，再应用本次已核对的结果。其他词语和未核对项保留。"
-            : "会放弃当前尚未同步的核查修改。",
+            : "会放弃当前尚未同步的核对修改。",
           wrongConflict ? "载入并合并" : "载入云端",
         ))
       )
@@ -530,7 +730,7 @@ Page({
         ["错误", "漏写"].includes(this.record!.results[index].status),
     );
     if (!wrong.length) {
-      notify("先核查答案，确认的错词才能再次练习");
+      notify("先核对答案，确认的错词才能再次练习");
       return;
     }
     if (this.data.busy) return;
