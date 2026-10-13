@@ -1,5 +1,6 @@
 import "server-only";
 import { ServiceError } from "./server";
+import { runtimeSettings, type RuntimeSettings } from "./runtime-settings";
 
 export const privacyVersion = () =>
   process.env.MINI_PRIVACY_VERSION || "2026-10-03";
@@ -20,17 +21,41 @@ export function publicMiniConfig() {
     ),
   };
 }
-export function dailyLimits() {
+/** Daily credit limits: admin console settings first, then environment defaults. */
+export function dailyLimits(settings: RuntimeSettings = runtimeSettings()) {
   const number = (key: string, fallback: number) => {
     const value = Number(process.env[key] || fallback);
     if (!Number.isSafeInteger(value) || value < 1 || value > 1_000_000)
       throw new ServiceError(503, "服务额度配置错误，请联系运营者");
     return value;
   };
+  const user = settings.userDailyCredits ?? number("MINI_DAILY_CREDITS", 200);
+  const newUser =
+    settings.newUserDailyCredits ??
+    (process.env.MINI_NEW_USER_DAILY_CREDITS
+      ? number("MINI_NEW_USER_DAILY_CREDITS", user)
+      : user);
   return {
-    user: number("MINI_DAILY_CREDITS", 200),
-    global: number("MINI_GLOBAL_DAILY_CREDITS", 5000),
+    user,
+    global:
+      settings.globalDailyCredits ?? number("MINI_GLOBAL_DAILY_CREDITS", 5000),
+    // Optional smaller allowance for accounts younger than a day, so a batch of
+    // fresh WeChat accounts cannot drain the shared budget. Unset = same as user.
+    newUser: Math.min(user, newUser),
   };
+}
+/**
+ * Daily allowance for one account, given when it was created. A per-account
+ * limit set in the admin console replaces the default.
+ */
+export function userDailyLimit(
+  createdAt: number,
+  now = Date.now(),
+  override: number | null = null,
+  limits = dailyLimits(),
+) {
+  if (override != null) return override;
+  return now - createdAt < 86_400_000 ? limits.newUser : limits.user;
 }
 export async function exchangeWeChatCode(code: string, signal: AbortSignal) {
   if (!publicMiniConfig().configured)

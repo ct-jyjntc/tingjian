@@ -18,6 +18,57 @@ const img = z
   .string()
   .max(16000000)
   .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/);
+// Input schemas for the pollable mini-program actions. The mini route validates
+// a payload before reserving credits, so malformed requests never cost quota.
+export const miniActionInputs = {
+  ocr: z.object({
+    image: img,
+    source: z.string().max(2000).default("上传图片"),
+    mode: z.enum(["auto", "words", "phrases", "sentences"]).default("auto"),
+    provider: z.enum(["tencent", "xfyun"]).optional(),
+  }),
+  agent: z.object({
+    instruction: z.string().min(1).max(3000),
+    items: z.array(itemSchema).max(300),
+    materials: z.array(materialSchema).max(30),
+    sources: z
+      .array(
+        z.object({
+          id: z.string().max(120),
+          source: z.string().max(2000),
+          image: img,
+          sourceImageId: z.string().max(120).optional(),
+        }),
+      )
+      .max(6)
+      .default([]),
+    mode: z.enum(["original", "generate"]).default("original"),
+  }),
+  tts: z.object({
+    text: z.string().min(1).max(1000),
+    voice: z.string().min(1).max(80),
+    backend: z.enum(["edge-tts", "tencent", "mlx-audio"]).optional(),
+    speed: z.number().min(0.5).max(1.5),
+    language: z.enum(["Auto", "Chinese", "English"]).default("Auto"),
+    pronunciation: z.string().max(1000).default(""),
+  }),
+  asr: z.object({
+    audio: z.string().max(12000000),
+    mime: z.enum([
+      "audio/webm",
+      "audio/mp4",
+      "audio/ogg",
+      "audio/wav",
+      "audio/mpeg",
+    ]),
+  }),
+  "session-agent": sessionAgentInputSchema,
+  explain: z.object({ text: z.string().min(1).max(1000) }),
+  grade: z.object({
+    image: img,
+    answers: z.array(z.string().max(1000)).max(300),
+  }),
+} satisfies Record<string, z.ZodType>;
 // Both transports call the same validated AI actions. Authentication belongs to
 // each route; there is no internal HTTP request carrying an administrator token.
 export async function runAIAction(
@@ -26,18 +77,11 @@ export async function runAIAction(
   signal: AbortSignal,
 ): Promise<Response> {
   if (action === "session-agent") {
-    const data = sessionAgentInputSchema.parse(b);
+    const data = miniActionInputs["session-agent"].parse(b);
     return Response.json(await runSessionAgent(data, signal));
   }
   if (action === "ocr") {
-    const data = z
-      .object({
-        image: img,
-        source: z.string().max(2000).default("上传图片"),
-        mode: z.enum(["auto", "words", "phrases", "sentences"]).default("auto"),
-        provider: z.enum(["tencent", "xfyun"]).optional(),
-      })
-      .parse(b);
+    const data = miniActionInputs.ocr.parse(b);
     const material = await readMaterial(
       data.image,
       data.source,
@@ -58,38 +102,11 @@ export async function runAIAction(
     });
   }
   if (action === "agent") {
-    const data = z
-      .object({
-        instruction: z.string().min(1).max(3000),
-        items: z.array(itemSchema).max(300),
-        materials: z.array(materialSchema).max(30),
-        sources: z
-          .array(
-            z.object({
-              id: z.string().max(120),
-              source: z.string().max(2000),
-              image: img,
-              sourceImageId: z.string().max(120).optional(),
-            }),
-          )
-          .max(6)
-          .default([]),
-        mode: z.enum(["original", "generate"]).default("original"),
-      })
-      .parse(b);
+    const data = miniActionInputs.agent.parse(b);
     return Response.json(await runLearningAgent(data, signal));
   }
   if (action === "tts") {
-    const data = z
-      .object({
-        text: z.string().min(1).max(1000),
-        voice: z.string().min(1).max(80),
-        backend: z.enum(["edge-tts", "mlx-audio"]).optional(),
-        speed: z.number().min(0.5).max(1.5),
-        language: z.enum(["Auto", "Chinese", "English"]).default("Auto"),
-        pronunciation: z.string().max(1000).default(""),
-      })
-      .parse(b);
+    const data = miniActionInputs.tts.parse(b);
     const wav = await synthesize(data, signal);
     return new Response(new Uint8Array(wav), {
       headers: {
@@ -99,18 +116,7 @@ export async function runAIAction(
     });
   }
   if (action === "asr") {
-    const data = z
-      .object({
-        audio: z.string().max(12000000),
-        mime: z.enum([
-          "audio/webm",
-          "audio/mp4",
-          "audio/ogg",
-          "audio/wav",
-          "audio/mpeg",
-        ]),
-      })
-      .parse(b);
+    const data = miniActionInputs.asr.parse(b);
     const audio = Buffer.from(data.audio, "base64");
     if (getAISetting("ASR_PROVIDER") === "tencent")
       return Response.json(await transcribeTencent(audio, signal));
@@ -244,7 +250,7 @@ export async function runAIAction(
     return Response.json(output);
   }
   if (action === "explain") {
-    const text = z.string().min(1).max(1000).parse(b.text);
+    const { text } = miniActionInputs.explain.parse(b);
     const explanation = await explainCurrentItem(
       text,
       "解释词义，给出记忆提示和一个例句。",
@@ -257,9 +263,7 @@ export async function runAIAction(
     });
   }
   if (action === "grade") {
-    const data = z
-      .object({ image: img, answers: z.array(z.string().max(1000)).max(300) })
-      .parse(b);
+    const data = miniActionInputs.grade.parse(b);
     if (getAISetting("HANDWRITING_PROVIDER") === "tencent") {
       const lines = await recognizeHandwriting(data.image, signal);
       if (!lines.length)

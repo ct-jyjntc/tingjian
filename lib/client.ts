@@ -9,9 +9,62 @@ export class ApiError extends Error {
   }
 }
 export let access = "";
-export function setAccess(v: string) {
+/** Fired when the server rejects the access token, so the page can guide the user. */
+export const AUTH_REQUIRED_EVENT = "tingjian:auth-required";
+function storage(kind: "localStorage" | "sessionStorage") {
+  try {
+    return window[kind];
+  } catch {
+    return null;
+  }
+}
+/** Remembered token (this browser) wins over the per-tab one. */
+export function storedAccess() {
+  try {
+    return (
+      storage("localStorage")?.getItem("access") ||
+      storage("sessionStorage")?.getItem("access") ||
+      ""
+    );
+  } catch {
+    return "";
+  }
+}
+export function rememberedAccess() {
+  try {
+    return Boolean(storage("localStorage")?.getItem("access"));
+  } catch {
+    return false;
+  }
+}
+export function setAccess(v: string, remember?: boolean) {
   access = v;
-  sessionStorage.setItem("access", v);
+  try {
+    storage("sessionStorage")?.setItem("access", v);
+    if (remember === true && v) storage("localStorage")?.setItem("access", v);
+    else if (remember === false || !v)
+      storage("localStorage")?.removeItem("access");
+  } catch {
+    // Private mode or blocked storage: the token still works for this page.
+  }
+}
+async function errorFrom(r: Response) {
+  const fallback =
+    r.status === 502 || r.status === 503 || r.status === 504
+      ? `服务暂时不可用（HTTP ${r.status}），请稍后重试`
+      : `请求失败（HTTP ${r.status}）`;
+  let d: Record<string, unknown> = {};
+  try {
+    const parsed = await r.json();
+    if (parsed && typeof parsed === "object") d = parsed;
+  } catch {
+    // Proxies answer 502/504 with HTML; don't surface "Unexpected token <".
+  }
+  return new ApiError(
+    typeof d.error === "string" && d.error ? d.error : fallback,
+    r.status,
+    d,
+  );
 }
 export async function api(
   action: string,
@@ -30,8 +83,14 @@ export async function api(
   const revision = r.headers.get("X-AI-Config-Revision");
   if (revision) setAIConfigRevision(revision);
   if (!r.ok) {
-    const d = await r.json();
-    throw new ApiError(d.error || "请求失败", r.status, d);
+    const error = await errorFrom(r);
+    if ((r.status === 401 || r.status === 403) && typeof window !== "undefined")
+      window.dispatchEvent(
+        new CustomEvent(AUTH_REQUIRED_EVENT, {
+          detail: { status: r.status, message: error.message },
+        }),
+      );
+    throw error;
   }
   return action === "tts" ? r.blob() : r.json();
 }

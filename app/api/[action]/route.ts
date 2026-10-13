@@ -1,9 +1,8 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { ttsHealth } from "@/lib/tts-server";
-import { chat, config, ServiceError } from "@/lib/server";
-import { tencentConfigured } from "@/lib/tencent-server";
-import { recentService, type ServiceName } from "@/lib/service-health";
+import { chat, ServiceError } from "@/lib/server";
+import { serviceHealth } from "@/lib/service-status";
 import { AgentServiceError } from "@/lib/agent-server";
 import { runAIAction } from "@/lib/ai-actions-server";
 import { acquireAISlot, readJSON } from "@/lib/api-http";
@@ -46,19 +45,36 @@ export async function POST(req: NextRequest, context: ActionContext) {
 export const runtime = "nodejs";
 export const maxDuration = 180;
 const counts = new Map<string, { at: number; n: number }>();
+// Compare digests so timing reveals neither the token nor its length.
+const sameSecret = (given: string, expected: string) =>
+  timingSafeEqual(
+    createHash("sha256").update(given).digest(),
+    createHash("sha256").update(expected).digest(),
+  );
+// "null" (sandboxed pages, file://) and malformed origins are never same-site.
+function originHost(origin: string) {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return null;
+  }
+}
 function protect(req: NextRequest) {
   const token = process.env.APP_ACCESS_TOKEN;
   if (process.env.WECHAT_APP_ID && (!token || token.length < 24))
-    throw new ServiceError(503, "小程序部署需先设置至少 24 位的管理员 APP_ACCESS_TOKEN");
+    throw new ServiceError(
+      503,
+      "小程序部署需先设置至少 24 位的管理员 APP_ACCESS_TOKEN",
+    );
   const authority = req.headers.get("host") || "";
   const host = authority.replace(/:\d+$/, "");
   if (token) {
-    if (req.headers.get("authorization") !== `Bearer ${token}`)
+    if (!sameSecret(req.headers.get("authorization") || "", `Bearer ${token}`))
       throw new ServiceError(401, "请输入应用访问口令");
   } else if (!["localhost", "127.0.0.1", "[::1]"].includes(host))
     throw new ServiceError(403, "手机或外部访问需先设置 APP_ACCESS_TOKEN");
   const origin = req.headers.get("origin");
-  if (origin && new URL(origin).host !== authority)
+  if (origin && originHost(origin) !== authority)
     throw new ServiceError(403, "拒绝跨站请求");
   const key = "global";
   const now = Date.now();
@@ -79,38 +95,7 @@ async function getResponse(req: NextRequest, action: string) {
         ttsBackend: getAISetting("TTS_BACKEND"),
       });
     if (action !== "health") throw new ServiceError(404, "接口不存在");
-    const health: Record<string, unknown> = {};
-    for (const p of ["VISION", "LLM", "ASR", "HANDWRITING"] as ServiceName[]) {
-      try {
-        const tencent =
-          (p === "ASR" || p === "HANDWRITING" || p === "VISION") &&
-          (p === "VISION"
-            ? getAISetting("VISION_PROVIDER") === "tencent"
-            : getAISetting(`${p}_PROVIDER`) === "tencent");
-        if (tencent) {
-          if (!tencentConfigured()) throw new Error("missing");
-        } else config(p);
-        health[p] = {
-          state: "configured",
-          label: "已配置，待调用验证",
-          provider: tencent
-            ? "tencent"
-            : getAISetting(`${p}_PROVIDER`) || "xfyun",
-          model: tencent
-            ? p === "ASR"
-              ? `腾讯一句话识别 · ${getAISetting("TENCENT_ASR_ENGINE")}`
-              : p === "VISION"
-                ? "腾讯通用高精度 OCR · 保留版面"
-                : "腾讯通用手写体 OCR"
-            : getAISetting(`${p}_MODEL`),
-          ...recentService(p),
-        };
-      } catch {
-        health[p] = { state: "missing", label: "未配置" };
-      }
-    }
-    health.TTS = await ttsHealth();
-    return NextResponse.json(health);
+    return NextResponse.json(await serviceHealth());
   } catch (e) {
     return failure(e);
   }

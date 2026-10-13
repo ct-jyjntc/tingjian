@@ -110,6 +110,7 @@ export const aiFields = {
     default: "edge-tts",
     options: [
       ["edge-tts", "Edge 在线语音"],
+      ["tencent", "腾讯云语音合成（用腾讯云凭据）"],
       ["mlx-audio", "本地 MLX / Qwen3-TTS"],
     ],
   },

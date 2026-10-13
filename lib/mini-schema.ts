@@ -3,9 +3,21 @@ import { itemSchema, materialSchema } from "./material-schema";
 
 export const documentKey = z
   .string()
-  .regex(/^(draft|settings|session|wrong|history:[A-Za-z0-9_-]{1,120})$/);
+  .regex(
+    /^(draft|settings|session|wrong|profile|history:[A-Za-z0-9_-]{1,120})$/,
+  );
+/** Nickname and avatar the user chose with WeChat's avatar/nickname inputs. */
+export const profileSchema = z
+  .object({
+    nickname: z.string().trim().max(32),
+    avatar: z
+      .string()
+      .max(120_000)
+      .regex(/^(data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)?$/),
+  })
+  .strict();
 const settings = z.object({
-  ttsBackend: z.enum(["edge-tts", "mlx-audio"]),
+  ttsBackend: z.enum(["edge-tts", "tencent", "mlx-audio"]),
   voice: z.string().min(1).max(80),
   speed: z.number().min(0.5).max(1.5),
   repeats: z.number().int().min(1).max(5),
@@ -61,6 +73,7 @@ export function validateStudyDocument(key: string, value: unknown): unknown {
   if (key === "settings") return settings.parse(value);
   if (key === "session") return session.nullable().parse(value);
   if (key === "wrong") return z.array(itemSchema).max(300).parse(value);
+  if (key === "profile") return profileSchema.parse(value);
   const history = z
     .object({ session, results: z.array(grading).max(300) })
     .parse(value);

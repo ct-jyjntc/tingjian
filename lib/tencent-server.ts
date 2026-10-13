@@ -2,6 +2,8 @@ import "server-only";
 import { getAISetting } from "./ai-settings-server";
 import { asr } from "tencentcloud-sdk-nodejs-asr";
 import { ocr } from "tencentcloud-sdk-nodejs-ocr";
+import { tts } from "tencentcloud-sdk-nodejs-tts";
+import { randomUUID } from "node:crypto";
 import { ServiceError } from "./server";
 import { ffmpegAudio } from "./audio-server";
 import { recordService } from "./service-health";
@@ -172,4 +174,51 @@ export async function recognizePrinted(image: string, signal: AbortSignal) {
     recordService("VISION", false, error.message);
     throw error;
   }
+}
+
+/** Splits text into pieces Tencent accepts in one request (150 characters). */
+export function speechChunks(text: string, limit = 150) {
+  const pieces: string[] = [];
+  let rest = text.trim();
+  while (rest.length > limit) {
+    const window = rest.slice(0, limit);
+    const cut = Math.max(
+      ...["。", "！", "？", "；", ".", "!", "?", ";", "，", ",", " "].map(
+        (mark) => window.lastIndexOf(mark),
+      ),
+    );
+    const end = cut >= limit / 3 ? cut + 1 : limit;
+    pieces.push(rest.slice(0, end).trim());
+    rest = rest.slice(end).trim();
+  }
+  if (rest) pieces.push(rest);
+  return pieces;
+}
+/** Tencent Cloud speech synthesis; returns 16 kHz mono 16-bit PCM. */
+export async function speakTencent(
+  text: string,
+  voice: string,
+  english: boolean,
+  signal: AbortSignal,
+) {
+  const client = new tts.v20190823.Client(options());
+  const audio: Buffer[] = [];
+  try {
+    for (const piece of speechChunks(text)) {
+      if (signal.aborted) throw new ServiceError(499, "请求已取消");
+      const result = await client.TextToVoice({
+        Text: piece,
+        SessionId: randomUUID(),
+        VoiceType: Number(voice),
+        PrimaryLanguage: english ? 2 : 1,
+        Codec: "pcm",
+        SampleRate: 16000,
+      });
+      if (!result.Audio) throw new ServiceError(502, "腾讯云未返回音频");
+      audio.push(Buffer.from(result.Audio, "base64"));
+    }
+  } catch (e) {
+    throw cloudError(e);
+  }
+  return Buffer.concat(audio);
 }

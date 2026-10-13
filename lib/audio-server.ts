@@ -2,10 +2,12 @@ import "server-only";
 import { getAISetting } from "./ai-settings-server";
 import { spawn } from "node:child_process";
 import { ServiceError } from "./server";
+/** `inputArgs` describe headerless input such as raw PCM (`-f s16le …`). */
 export function ffmpegAudio(
   input: Buffer,
   args: string[],
   signal?: AbortSignal,
+  inputArgs: string[] = [],
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -20,6 +22,7 @@ export function ffmpegAudio(
         "error",
         "-protocol_whitelist",
         "pipe,crypto,data",
+        ...inputArgs,
         "-i",
         "pipe:0",
         ...args,

@@ -5,13 +5,28 @@ import { chmodSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { ServiceError } from "./server";
 import { validateStudyDocument } from "./mini-schema";
-import type {
-  DocumentEnvelope,
-  HistoryDocument,
-  HistorySummary,
-} from "./study-data";
+import type { DocumentEnvelope, HistorySummary } from "./study-data";
 
-type MiniUser = { id: string; identity: string; created_at: number };
+type MiniUser = {
+  id: string;
+  identity: string;
+  created_at: number;
+  daily_limit: number | null;
+};
+export type JobRecord = {
+  id: string;
+  userId: string;
+  action: string;
+  state: string;
+  status: number | null;
+  error: string | null;
+  cost: number;
+  refunded: boolean;
+  createdAt: number;
+  finishedAt: number;
+};
+/** AI call metadata (no content) is kept this long for statistics and troubleshooting. */
+export const JOB_LOG_DAYS = 30;
 const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 export const chinaDay = (now: number) =>
@@ -53,7 +68,40 @@ export class MiniStore {
       CREATE TABLE IF NOT EXISTS mini_windows (
         key TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, count INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS mini_settings (
+        key TEXT PRIMARY KEY, revision INTEGER NOT NULL, value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS mini_job_log (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, action TEXT NOT NULL,
+        state TEXT NOT NULL, status INTEGER, error TEXT, cost INTEGER NOT NULL,
+        refunded INTEGER NOT NULL, created_at INTEGER NOT NULL,
+        finished_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS mini_job_log_created ON mini_job_log(created_at);
+      CREATE INDEX IF NOT EXISTS mini_job_log_user ON mini_job_log(user_id, created_at);
+      CREATE TABLE IF NOT EXISTS admin_sessions (
+        token_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL,
+        ip TEXT NOT NULL, agent TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS admin_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL,
+        action TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL,
+        ip TEXT NOT NULL
+      );
     `);
+    // Columns added after the first release.
+    const columns = new Set(
+      this.db
+        .prepare("PRAGMA table_info(mini_users)")
+        .all()
+        .map((row) => String(row.name)),
+    );
+    if (!columns.has("last_seen_at"))
+      this.db.exec("ALTER TABLE mini_users ADD COLUMN last_seen_at INTEGER");
+    if (!columns.has("daily_limit"))
+      this.db.exec("ALTER TABLE mini_users ADD COLUMN daily_limit INTEGER");
   }
   close() {
     this.db.close();
@@ -74,6 +122,7 @@ export class MiniStore {
     openId: string,
     privacyVersion: string,
     now = Date.now(),
+    allowSignup = true,
   ) {
     return this.transaction(() => {
       const identity = digest(`${appId}:${openId}`);
@@ -82,13 +131,15 @@ export class MiniStore {
         .get(identity);
       if (existing?.disabled)
         throw new ServiceError(403, "此账号暂时无法使用，请联系运营者");
+      if (!existing && !allowSignup)
+        throw new ServiceError(503, "暂停新用户注册，请稍后再来");
       const id = existing ? String(existing.id) : randomUUID();
       this.db
         .prepare(
-          `INSERT INTO mini_users(id,identity,created_at,privacy_version) VALUES(?,?,?,?)
-        ON CONFLICT(identity) DO UPDATE SET privacy_version=excluded.privacy_version`,
+          `INSERT INTO mini_users(id,identity,created_at,privacy_version,last_seen_at) VALUES(?,?,?,?,?)
+        ON CONFLICT(identity) DO UPDATE SET privacy_version=excluded.privacy_version,last_seen_at=excluded.last_seen_at`,
         )
-        .run(id, identity, now, privacyVersion);
+        .run(id, identity, now, privacyVersion, now);
       const token = `mini_${randomBytes(32).toString("base64url")}`;
       const expiresAt = now + 7 * 86_400_000;
       this.db
@@ -117,13 +168,23 @@ export class MiniStore {
     if (!token) throw new ServiceError(401, "请先微信登录");
     const user = this.db
       .prepare(
-        `SELECT u.id,u.identity,u.created_at FROM mini_users u
+        `SELECT u.id,u.identity,u.created_at,u.daily_limit,u.last_seen_at FROM mini_users u
       JOIN mini_sessions s ON s.user_id=u.id
       WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0`,
       )
       .get(digest(token), now);
     if (!user) throw new ServiceError(401, "登录已过期，请重新登录");
-    return user as MiniUser;
+    // Activity for the admin dashboard, written at most every five minutes.
+    if (now - Number(user.last_seen_at || 0) > 5 * 60_000)
+      this.db
+        .prepare("UPDATE mini_users SET last_seen_at=? WHERE id=?")
+        .run(now, user.id);
+    return {
+      id: String(user.id),
+      identity: String(user.identity),
+      created_at: Number(user.created_at),
+      daily_limit: user.daily_limit == null ? null : Number(user.daily_limit),
+    };
   }
   logout(authorization: string | null) {
     const token = authorization?.slice(7) || "";
@@ -132,7 +193,10 @@ export class MiniStore {
       .run(digest(token));
   }
   deleteAccount(userId: string) {
-    this.db.prepare("DELETE FROM mini_users WHERE id=?").run(userId);
+    this.transaction(() => {
+      this.db.prepare("DELETE FROM mini_users WHERE id=?").run(userId);
+      this.db.prepare("DELETE FROM mini_job_log WHERE user_id=?").run(userId);
+    });
   }
   rateLimit(key: string, maximum: number, windowMs = 60_000, now = Date.now()) {
     this.transaction(() => {
@@ -163,6 +227,7 @@ export class MiniStore {
       remaining: Math.max(0, limit - used),
     };
   }
+  /** Debits user and global budgets atomically; returns the China day charged, for refunds. */
   consume(
     identity: string,
     cost: number,
@@ -170,6 +235,8 @@ export class MiniStore {
     globalLimit: number,
     now = Date.now(),
   ) {
+    const day = chinaDay(now);
+    let globalBefore = 0;
     this.transaction(() => {
       this.db
         .prepare("DELETE FROM mini_budgets WHERE day<?")
@@ -178,20 +245,43 @@ export class MiniStore {
         [identity, userLimit],
         ["global", globalLimit],
       ] as const) {
-        if (this.quota(key, limit, now).remaining < cost)
+        const quota = this.quota(key, limit, now);
+        if (quota.remaining < cost)
           throw new ServiceError(
             429,
             key === "global"
               ? "今日服务额度已用完，明天再来练习吧"
               : "今日 AI 额度已用完，明天再来练习吧",
           );
+        if (key === "global") globalBefore = quota.used;
         this.db
           .prepare(
             `INSERT INTO mini_budgets VALUES(?,?,?) ON CONFLICT(identity,day)
           DO UPDATE SET used=used+excluded.used`,
           )
-          .run(key, chinaDay(now), cost);
+          .run(key, day, cost);
       }
+    });
+    // Operators need to know before the shared daily allowance runs out.
+    for (const share of [0.5, 0.8, 1])
+      if (
+        globalBefore < globalLimit * share &&
+        globalBefore + cost >= globalLimit * share
+      )
+        console.warn(
+          `[mini] 全站今日 AI 额度已用 ${Math.round(share * 100)}%（${globalBefore + cost}/${globalLimit}，${day}）`,
+        );
+    return day;
+  }
+  /** Returns credits for work that failed on the service side. Callers refund at most once. */
+  refund(identity: string, cost: number, day: string) {
+    this.transaction(() => {
+      for (const key of [identity, "global"])
+        this.db
+          .prepare(
+            "UPDATE mini_budgets SET used=MAX(0,used-?) WHERE identity=? AND day=?",
+          )
+          .run(cost, key, day);
     });
   }
   read<T>(userId: string, key: string): DocumentEnvelope<T> {
@@ -253,23 +343,72 @@ export class MiniStore {
     });
   }
   history(userId: string): HistorySummary[] {
+    // SQLite extracts the few summary fields; parsing up to 10 MB of history
+    // documents in JavaScript on every list request is avoided.
     const rows = this.db
       .prepare(
-        "SELECT key,revision,value,updated_at FROM mini_documents WHERE user_id=? AND key LIKE 'history:%' ORDER BY updated_at DESC",
+        `SELECT key,revision,updated_at,
+          json_extract(value,'$.session.items[0].spoken') AS title,
+          json_array_length(value,'$.session.items') AS count,
+          json_extract(value,'$.session.started') AS started,
+          json_extract(value,'$.session.confirmedCount') AS confirmed,
+          json_extract(value,'$.session.index') AS position
+        FROM mini_documents WHERE user_id=? AND key LIKE 'history:%' ORDER BY updated_at DESC`,
       )
       .all(userId);
-    return rows.map((row) => {
-      const { session } = JSON.parse(String(row.value)) as HistoryDocument;
-      return {
-        key: String(row.key),
-        revision: Number(row.revision),
-        updatedAt: Number(row.updated_at),
-        title: session.items[0]?.spoken.slice(0, 60) || "听写练习",
-        count: session.items.length,
-        started: session.started,
-        confirmedCount: session.confirmedCount ?? session.index,
-      };
+    return rows.map((row) => ({
+      key: String(row.key),
+      revision: Number(row.revision),
+      updatedAt: Number(row.updated_at),
+      title:
+        (typeof row.title === "string" ? row.title.slice(0, 60) : "") ||
+        "听写练习",
+      count: Number(row.count || 0),
+      started: Number(row.started),
+      confirmedCount: Number(row.confirmed ?? row.position),
+    }));
+  }
+  setting<T>(key: string): { revision: number; value: T | null } {
+    const row = this.db
+      .prepare("SELECT revision,value FROM mini_settings WHERE key=?")
+      .get(key);
+    return row
+      ? { revision: Number(row.revision), value: JSON.parse(String(row.value)) }
+      : { revision: 0, value: null };
+  }
+  saveSetting(key: string, revision: number, value: unknown, now = Date.now()) {
+    return this.transaction(() => {
+      if (this.setting(key).revision !== revision)
+        throw new ServiceError(409, "设置已被其他人修改，请刷新后再保存");
+      this.db
+        .prepare(
+          `INSERT INTO mini_settings VALUES(?,?,?,?) ON CONFLICT(key)
+        DO UPDATE SET revision=excluded.revision,value=excluded.value,updated_at=excluded.updated_at`,
+        )
+        .run(key, revision + 1, JSON.stringify(value), now);
+      return revision + 1;
     });
+  }
+  logJob(record: JobRecord) {
+    this.db
+      .prepare(
+        "INSERT OR REPLACE INTO mini_job_log VALUES(?,?,?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        record.id,
+        record.userId,
+        record.action,
+        record.state,
+        record.status,
+        record.error?.slice(0, 300) ?? null,
+        record.cost,
+        record.refunded ? 1 : 0,
+        record.createdAt,
+        record.finishedAt,
+      );
+    this.db
+      .prepare("DELETE FROM mini_job_log WHERE created_at<?")
+      .run(record.finishedAt - JOB_LOG_DAYS * 86_400_000);
   }
   deleteDocument(userId: string, key: string, revision: number) {
     return this.transaction(() => {
@@ -285,7 +424,7 @@ export class MiniStore {
 const registry = globalThis as typeof globalThis & {
   __tingjianMiniStores?: Map<string, MiniStore>;
 };
-export function miniStore() {
+export function miniStore(): MiniStore {
   const file = path.resolve(
     /* turbopackIgnore: true */ process.env.MINI_DATABASE_FILE ||
       ".local/miniprogram.sqlite",

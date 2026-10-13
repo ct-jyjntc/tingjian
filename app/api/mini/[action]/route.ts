@@ -7,8 +7,16 @@ import {
   dailyLimits,
   privacyVersion,
   publicMiniConfig,
+  userDailyLimit,
 } from "@/lib/mini-auth";
-import { miniJobs, aiCosts, type MiniAction } from "@/lib/mini-jobs";
+import { miniActionInputs } from "@/lib/ai-actions-server";
+import { miniJobs } from "@/lib/mini-jobs";
+import {
+  actionCosts,
+  miniActions,
+  runtimeSettings,
+  type MiniAction,
+} from "@/lib/runtime-settings";
 import { documentKey } from "@/lib/mini-schema";
 import { readJSON } from "@/lib/api-http";
 import { ServiceError } from "@/lib/server";
@@ -22,6 +30,16 @@ import { speechVoices, type TtsBackend } from "@/lib/voices";
 export const runtime = "nodejs";
 export const maxDuration = 190;
 type Context = { params: Promise<{ action: string }> };
+// Audio and image actions carry base64 media; text actions stay small.
+const jobBodyLimits: Record<MiniAction, number> = {
+  ocr: 17_000_000,
+  grade: 17_000_000,
+  agent: 17_000_000,
+  asr: 13_000_000,
+  "session-agent": 1_000_000,
+  tts: 64_000,
+  explain: 64_000,
+};
 
 async function handle(req: NextRequest, context: Context) {
   try {
@@ -61,7 +79,9 @@ async function authenticated(
 ): Promise<Response> {
   const store = miniStore();
   if (action === "login" && req.method === "POST") {
-    store.rateLimit("login:global", 120);
+    // Per-IP first, and only well-formed requests count globally, so one client
+    // cannot use up everyone's login allowance. Needs MINI_TRUST_PROXY=1 behind
+    // a proxy that sets X-Real-IP (Caddy and the nginx vhost both do).
     if (process.env.MINI_TRUST_PROXY === "1")
       store.rateLimit(
         `login:ip:${createHash("sha256")
@@ -76,8 +96,17 @@ async function authenticated(
       })
       .strict()
       .parse(await readJSON(req, 4096));
+    store.rateLimit("login:global", 120);
     const { appId, openId } = await exchangeWeChatCode(data.code, req.signal);
-    return Response.json(store.login(appId, openId, data.privacyVersion));
+    return Response.json(
+      store.login(
+        appId,
+        openId,
+        data.privacyVersion,
+        Date.now(),
+        !runtimeSettings().signupsPaused,
+      ),
+    );
   }
   const authorization = req.headers.get("authorization");
   const user = store.authenticate(authorization);
@@ -85,14 +114,25 @@ async function authenticated(
   if (req.method === "GET" && action === "bootstrap")
     return withAISettings(() => {
       const backend = (getAISetting("TTS_BACKEND") as TtsBackend) || "edge-tts";
+      const settings = runtimeSettings();
       return Response.json({
         user: { id: user.id },
-        quota: store.quota(user.identity, dailyLimits().user),
+        quota: store.quota(
+          user.identity,
+          userDailyLimit(
+            user.created_at,
+            Date.now(),
+            user.daily_limit,
+            dailyLimits(settings),
+          ),
+        ),
         ttsBackend: backend,
         voices: speechVoices[backend],
         revision: aiSettingsRevision(),
         config: publicMiniConfig(),
-        costs: aiCosts,
+        costs: actionCosts(settings),
+        notice: settings.notice || "",
+        speech: { wechat: settings.wechatSpeech !== false },
       });
     });
   if (req.method === "POST" && action === "logout") {
@@ -146,25 +186,50 @@ async function authenticated(
     if (req.method === "POST") {
       const data = z
         .object({
-          action: z.enum(Object.keys(aiCosts) as [MiniAction, ...MiniAction[]]),
+          action: z.enum(miniActions),
           requestId: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/),
           payload: z.record(z.string(), z.unknown()),
         })
         .strict()
         .parse(await readJSON(req));
-      const limits = dailyLimits();
+      if (
+        Buffer.byteLength(JSON.stringify(data.payload)) >
+        jobBodyLimits[data.action]
+      )
+        throw new ServiceError(413, "内容超过大小限制");
+      // Reject malformed input before any credits are reserved.
+      miniActionInputs[data.action].parse(data.payload);
+      const settings = runtimeSettings();
+      if (settings.jobsPaused)
+        throw new ServiceError(
+          503,
+          settings.pauseMessage || "AI 功能维护中，请稍后再试",
+        );
+      const limits = dailyLimits(settings),
+        cost = actionCosts(settings)[data.action as MiniAction];
+      let day = "";
       const job = miniJobs().create(
         user.id,
         data.requestId,
         data.action,
         data.payload,
-        () =>
-          store.consume(
+        () => {
+          day = store.consume(
             user.identity,
-            aiCosts[data.action],
-            limits.user,
+            cost,
+            userDailyLimit(
+              user.created_at,
+              Date.now(),
+              user.daily_limit,
+              limits,
+            ),
             limits.global,
-          ),
+          );
+        },
+        () => {
+          if (day) store.refund(user.identity, cost, day);
+        },
+        (record) => store.logJob({ ...record, cost }),
       );
       after(job.run);
       return Response.json({ id: job.id }, { status: 202 });
