@@ -12,7 +12,8 @@
     "mini:dev": "node scripts/watch-miniprogram.mjs",
     "mini:release": "node scripts/build-miniprogram.mjs --release",
     "mini:typecheck": "tsc -p wechat/tsconfig.json --noEmit",
-    "mini:check-server": "node --import tsx scripts/check-miniprogram-server.mjs"
+    "mini:check-server": "node --import tsx scripts/check-miniprogram-server.mjs",
+    "admin:setup": "node scripts/admin-setup.mjs"
   },
   "dependencies": {
     "idb": "^8.0.3",
@@ -23,6 +24,7 @@
     "sharp": "^0.35.5",
     "tencentcloud-sdk-nodejs-asr": "^4.1.315",
     "tencentcloud-sdk-nodejs-ocr": "^4.1.322",
+    "tencentcloud-sdk-nodejs-tts": "^4.1.237",
     "zod": "^4.0.0"
   },
   "devDependencies": {

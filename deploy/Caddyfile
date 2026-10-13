@@ -7,8 +7,16 @@ tingjian.rainflowtb.cn {
       header_up X-Real-IP {remote_host}
     }
   }
-  # The web AI settings remain accessible to the operator through an SSH
-  # tunnel to server-local port 3000, not through the public mini-app domain.
+  # Admin console: password + TOTP protected (see npm run admin:setup).
+  @admin path /admin /api/admin/* /_next/static/*
+  handle @admin {
+    header /admin X-Frame-Options DENY
+    reverse_proxy app:3000 {
+      header_up X-Real-IP {remote_host}
+    }
+  }
+  # The web app and its token API remain accessible to the operator through an
+  # SSH tunnel to server-local port 3000, not through the public domain.
   handle {
     respond "听见智能听写" 200
   }
