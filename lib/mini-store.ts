@@ -12,6 +12,7 @@ type MiniUser = {
   identity: string;
   created_at: number;
   daily_limit: number | null;
+  privacy_version: string;
 };
 export type JobRecord = {
   id: string;
@@ -36,6 +37,7 @@ export const chinaDay = (now: number) =>
 // isolation, compare-and-swap saves, and quota consumption across requests.
 export class MiniStore {
   readonly db: DatabaseSync;
+  private cleanup: ReturnType<typeof setInterval>;
   constructor(file: string) {
     if (file !== ":memory:")
       mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -102,9 +104,45 @@ export class MiniStore {
       this.db.exec("ALTER TABLE mini_users ADD COLUMN last_seen_at INTEGER");
     if (!columns.has("daily_limit"))
       this.db.exec("ALTER TABLE mini_users ADD COLUMN daily_limit INTEGER");
+    this.prune();
+    this.cleanup = setInterval(() => {
+      try {
+        this.prune();
+      } catch {
+        console.error("[mini] scheduled data cleanup failed");
+      }
+    }, 3_600_000);
+    this.cleanup.unref();
   }
   close() {
+    clearInterval(this.cleanup);
     this.db.close();
+  }
+  /** Run on startup and hourly, including when no new AI jobs are submitted. */
+  prune(now = Date.now()) {
+    this.transaction(() => {
+      this.db
+        .prepare("DELETE FROM mini_job_log WHERE created_at<?")
+        .run(now - JOB_LOG_DAYS * 86_400_000);
+      this.db
+        .prepare(
+          "DELETE FROM mini_job_log WHERE user_id NOT IN (SELECT id FROM mini_users)",
+        )
+        .run();
+      this.db.prepare("DELETE FROM mini_sessions WHERE expires_at<=?").run(now);
+      this.db.prepare("DELETE FROM mini_windows WHERE expires_at<=?").run(now);
+      this.db
+        .prepare("DELETE FROM mini_budgets WHERE day<?")
+        .run(chinaDay(now - 86_400_000));
+      this.db
+        .prepare("DELETE FROM admin_audit WHERE at<?")
+        .run(now - 180 * 86_400_000);
+      this.db
+        .prepare(
+          "DELETE FROM admin_sessions WHERE expires_at<=? OR last_seen_at<=?",
+        )
+        .run(now, now - 120 * 60_000);
+    });
   }
   private transaction<T>(run: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
@@ -153,7 +191,7 @@ export class MiniStore {
         .run(id, id);
       this.db.prepare("DELETE FROM mini_sessions WHERE expires_at<=?").run(now);
       this.db.prepare("DELETE FROM mini_windows WHERE expires_at<=?").run(now);
-      // Keep only today's and yesterday's unlinkable abuse counters. Account
+      // Keep only today's and yesterday's pseudonymous abuse counters. Account
       // deletion cannot be used to repeatedly reset a day's inference allowance.
       this.db
         .prepare("DELETE FROM mini_budgets WHERE day<?")
@@ -168,7 +206,7 @@ export class MiniStore {
     if (!token) throw new ServiceError(401, "请先微信登录");
     const user = this.db
       .prepare(
-        `SELECT u.id,u.identity,u.created_at,u.daily_limit,u.last_seen_at FROM mini_users u
+        `SELECT u.id,u.identity,u.created_at,u.daily_limit,u.last_seen_at,u.privacy_version FROM mini_users u
       JOIN mini_sessions s ON s.user_id=u.id
       WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0`,
       )
@@ -184,6 +222,7 @@ export class MiniStore {
       identity: String(user.identity),
       created_at: Number(user.created_at),
       daily_limit: user.daily_limit == null ? null : Number(user.daily_limit),
+      privacy_version: String(user.privacy_version),
     };
   }
   logout(authorization: string | null) {
@@ -196,6 +235,9 @@ export class MiniStore {
     this.transaction(() => {
       this.db.prepare("DELETE FROM mini_users WHERE id=?").run(userId);
       this.db.prepare("DELETE FROM mini_job_log WHERE user_id=?").run(userId);
+      this.db
+        .prepare("DELETE FROM mini_windows WHERE key=?")
+        .run(`requests:${userId}`);
     });
   }
   rateLimit(key: string, maximum: number, windowMs = 60_000, now = Date.now()) {
@@ -392,7 +434,8 @@ export class MiniStore {
   logJob(record: JobRecord) {
     this.db
       .prepare(
-        "INSERT OR REPLACE INTO mini_job_log VALUES(?,?,?,?,?,?,?,?,?,?)",
+        `INSERT OR REPLACE INTO mini_job_log
+         SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM mini_users WHERE id=?)`,
       )
       .run(
         record.id,
@@ -405,6 +448,7 @@ export class MiniStore {
         record.refunded ? 1 : 0,
         record.createdAt,
         record.finishedAt,
+        record.userId,
       );
     this.db
       .prepare("DELETE FROM mini_job_log WHERE created_at<?")

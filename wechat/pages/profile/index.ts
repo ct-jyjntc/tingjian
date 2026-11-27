@@ -132,6 +132,8 @@ Page({
   data: {
     registration,
     loggedIn: false,
+    privacyAccepted: false,
+    consentVersion: "",
     nickname: "",
     avatar: "",
     profileSheet: false,
@@ -170,6 +172,7 @@ Page({
   loaded: false,
   owner: "",
   onShow() {
+    this.setData({ privacyAccepted: false, consentVersion: "" });
     this.applyCopy(currentTheme());
     this.getTabBar?.()?.setData({ selected: 2 });
     void this.refresh();
@@ -199,12 +202,17 @@ Page({
       owner = identity?.user.id || "",
       id = ++this.refreshId;
     if (owner !== this.owner) {
+      this.avatarChoice++;
       this.owner = owner;
       this.loaded = false;
       this.setData({
+        privacyAccepted: false,
+        consentVersion: "",
         nickname: "",
         avatar: "",
         profileSheet: false,
+        draftNickname: "",
+        draftAvatar: "",
         remaining: 0,
         limit: 0,
         used: 0,
@@ -289,9 +297,26 @@ Page({
   toggleQuota() {
     this.setData({ showQuota: !this.data.showQuota });
   },
-  async login() {
-    // The button is WeChat's privacy-consent button: tapping it is the consent.
+  changeConsent(event: WechatMiniprogram.CheckboxGroupChange) {
     if (this.data.busy) return;
+    const accepted = event.detail.value.includes("agree");
+    this.setData({
+      privacyAccepted: accepted,
+      consentVersion: accepted ? this.data.config.privacyVersion : "",
+    });
+  },
+  async login() {
+    if (this.data.busy) return;
+    if (
+      !this.data.privacyAccepted ||
+      !this.data.consentVersion ||
+      this.data.consentVersion !== this.data.config.privacyVersion
+    ) {
+      this.setData({ privacyAccepted: false, consentVersion: "" });
+      notify("请先阅读并自主勾选同意隐私指引");
+      return;
+    }
+    if (this.data.loading || !this.data.config.configured) return;
     this.setData({ busy: true, error: "" });
     try {
       await login(this.data.config.privacyVersion);
@@ -310,7 +335,12 @@ Page({
       });
       showError(error);
     } finally {
-      this.setData({ busy: false, syncing: false });
+      this.setData({
+        busy: false,
+        syncing: false,
+        privacyAccepted: false,
+        consentVersion: "",
+      });
     }
   },
   continueAfterProfile: false,
@@ -333,6 +363,7 @@ Page({
   },
   editProfile() {
     if (!this.data.loggedIn) return;
+    this.avatarChoice++;
     // The custom tab bar sits above page layers and would cover the sheet.
     this.getTabBar?.()?.setData({ hidden: true });
     this.setData({
@@ -342,19 +373,31 @@ Page({
     });
   },
   noop() {},
+  avatarChoice: 0,
   async chooseAvatar(
     event: WechatMiniprogram.CustomEvent<{ avatarUrl: string }>,
   ) {
+    const choice = ++this.avatarChoice;
+    const owner = auth()?.user.id;
     try {
-      this.setData({
-        draftAvatar: await avatarDataUrl(event.detail.avatarUrl),
-      });
+      const avatar = await avatarDataUrl(event.detail.avatarUrl);
+      if (
+        choice !== this.avatarChoice ||
+        !this.data.profileSheet ||
+        auth()?.user.id !== owner
+      )
+        return;
+      this.setData({ draftAvatar: avatar });
     } catch (error) {
       showError(error);
     }
   },
   nicknameInput(event: WechatMiniprogram.Input) {
     this.setData({ draftNickname: event.detail.value.trim().slice(0, 32) });
+  },
+  removeAvatar() {
+    this.avatarChoice++;
+    this.setData({ draftAvatar: "" });
   },
   async saveProfile() {
     if (this.data.profileSaving) return;
@@ -365,20 +408,25 @@ Page({
     this.setData({ profileSaving: true });
     try {
       await saveDocument("profile", profile);
-    } catch {
-      // Saved on this device; it syncs with the other records later.
-    } finally {
+      this.avatarChoice++;
       this.setData({
         ...profile,
         profileSheet: false,
-        profileSaving: false,
+        draftNickname: "",
+        draftAvatar: "",
       });
+      notify("已保存");
+      this.finishProfile();
+    } catch (error) {
+      // Keep the editor open: local storage, sync or authentication may fail.
+      showError(error);
+    } finally {
+      this.setData({ profileSaving: false });
     }
-    notify("已保存");
-    this.finishProfile();
   },
   skipProfile() {
-    this.setData({ profileSheet: false });
+    this.avatarChoice++;
+    this.setData({ profileSheet: false, draftNickname: "", draftAvatar: "" });
     this.finishProfile();
   },
   finishProfile() {
@@ -431,7 +479,7 @@ Page({
       if (
         !(await confirm(
           "注销账号并删除记录？",
-          "这会删除你的清单、听写历史、批改和错词，所有设备都会退出登录。删除后无法恢复。",
+          "这会删除账号中的头像昵称、清单、听写历史、批改和错词，并撤销所有登录会话。其他设备联网验证后退出；备份及安全记录的处理见隐私说明。请先保存需要的内容。",
           "删除账号",
         ))
       )

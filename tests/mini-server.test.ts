@@ -34,6 +34,218 @@ const status = (code: number) => (error: unknown) =>
     error.status === code,
   );
 
+test("account deletion cannot be undone by a late job settlement", async () => {
+  const { MiniStore } = await import("../lib/mini-store");
+  const { MiniJobs } = await import("../lib/mini-jobs");
+  const store = new MiniStore(":memory:");
+  try {
+    const account = store.login("app", "deleted-user", "v1");
+    store.logJob({
+      id: "before",
+      userId: account.user.id,
+      action: "asr",
+      state: "done",
+      status: 200,
+      error: null,
+      cost: 1,
+      refunded: false,
+      createdAt: Date.now(),
+      finishedAt: Date.now(),
+    });
+    assert.equal(
+      store.db.prepare("SELECT COUNT(*) AS n FROM mini_job_log").get()?.n,
+      1,
+    );
+    let finish!: () => void;
+    const jobs = new MiniJobs(async () => {
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      return Response.json({ text: "private" });
+    });
+    const job = jobs.create(
+      account.user.id,
+      "late",
+      "asr",
+      {},
+      () => {},
+      () => {},
+      (record) => store.logJob({ ...record, cost: 1 }),
+    );
+    const running = job.run();
+    jobs.deleteUser(account.user.id);
+    store.deleteAccount(account.user.id);
+    finish();
+    await running;
+    assert.equal(
+      store.db.prepare("SELECT COUNT(*) AS n FROM mini_job_log").get()?.n,
+      0,
+    );
+    assert.throws(() => jobs.read(account.user.id, job.id), status(404));
+    assert.throws(
+      () => store.authenticate(`Bearer ${account.token}`),
+      status(401),
+    );
+  } finally {
+    store.close();
+  }
+});
+
+test("scheduled retention removes expired metadata without new AI calls", async () => {
+  const { MiniStore, chinaDay } = await import("../lib/mini-store");
+  const store = new MiniStore(":memory:");
+  try {
+    const now = Date.now(),
+      day = 86_400_000;
+    const account = store.login("app", "retention", "v1", now);
+    for (const [id, at] of [
+      ["old", now - 31 * day],
+      ["recent", now - day],
+    ] as const)
+      store.db
+        .prepare(
+          "INSERT INTO mini_job_log VALUES(?,?,?,'done',200,NULL,1,0,?,?)",
+        )
+        .run(id, account.user.id, "asr", at, at);
+    store.db
+      .prepare("INSERT INTO mini_budgets VALUES('x',?,1)")
+      .run(chinaDay(now - 3 * day));
+    store.db
+      .prepare(
+        "INSERT INTO admin_audit(at,action,target,detail,ip) VALUES(?,'delete',?,'','')",
+      )
+      .run(now - 181 * day, account.user.id);
+    store.prune(now);
+    assert.deepEqual(
+      store.db
+        .prepare("SELECT id FROM mini_job_log")
+        .all()
+        .map((row) => row.id),
+      ["recent"],
+    );
+    assert.equal(
+      store.db.prepare("SELECT COUNT(*) AS n FROM mini_budgets").get()?.n,
+      0,
+    );
+    assert.equal(
+      store.db.prepare("SELECT COUNT(*) AS n FROM admin_audit").get()?.n,
+      0,
+    );
+  } finally {
+    store.close();
+  }
+});
+
+test("mini privacy boundary blocks undeclared actions and caller provider overrides", async () => {
+  const { miniPayload, requireCurrentPrivacy } =
+    await import("../lib/mini-privacy");
+  assert.throws(() => miniPayload("explain", { text: "x" }), status(400));
+  const ocr = miniPayload("ocr", {
+    image: "data:image/png;base64,AAAA",
+    provider: "xfyun",
+  });
+  assert.ok("provider" in ocr);
+  assert.equal(ocr.provider, "tencent");
+  assert.equal(
+    "backend" in
+      miniPayload("tts", {
+        text: "x",
+        voice: "v",
+        speed: 1,
+        backend: "edge-tts",
+      }),
+    false,
+  );
+  assert.throws(
+    () =>
+      miniPayload("agent", {
+        instruction: "x",
+        items: [],
+        materials: [],
+        sources: [
+          { id: "x", source: "x", image: "data:image/png;base64,AAAA" },
+        ],
+      }),
+    status(400),
+  );
+  const payload = miniPayload("session-agent", {
+    text: "next",
+    history: [{ role: "user", content: "private history" }],
+    context: {
+      sessionId: "x",
+      round: 0,
+      index: 0,
+      count: 1,
+      phase: "waiting",
+      allowHints: true,
+      item: { spoken: "a", answer: "a" },
+    },
+  });
+  assert.equal((payload as any).context.allowHints, false);
+  assert.deepEqual((payload as any).history, []);
+  assert.throws(() => requireCurrentPrivacy("old", "new", "jobs"), status(401));
+  assert.doesNotThrow(() =>
+    requireCurrentPrivacy("old", "new", "account-delete"),
+  );
+  assert.doesNotThrow(() => requireCurrentPrivacy("old", "new", "logout"));
+  assert.doesNotThrow(() => requireCurrentPrivacy("new", "new", "jobs"));
+});
+
+test("mini provider switches cannot send content to undisclosed processors", async () => {
+  const { requireMiniProcessors } = await import("../lib/mini-privacy");
+  const approved: Record<string, string> = {
+    ASR_PROVIDER: "tencent",
+    HANDWRITING_PROVIDER: "tencent",
+    TTS_BACKEND: "tencent",
+    LLM_BASE_URL: "https://api.deepseek.com/v1",
+  };
+  const setting =
+    (overrides: Record<string, string> = {}) =>
+    (key: string) =>
+      ({ ...approved, ...overrides })[key] || "";
+  for (const action of [
+    "asr",
+    "tts",
+    "grade",
+    "agent",
+    "session-agent",
+  ] as const)
+    assert.doesNotThrow(() => requireMiniProcessors(action, setting()));
+  assert.throws(
+    () =>
+      requireMiniProcessors(
+        "asr",
+        setting({ ASR_PROVIDER: "openai-compatible" }),
+      ),
+    status(503),
+  );
+  assert.throws(
+    () => requireMiniProcessors("tts", setting({ TTS_BACKEND: "edge-tts" })),
+    status(503),
+  );
+  assert.throws(
+    () =>
+      requireMiniProcessors(
+        "grade",
+        setting({ HANDWRITING_PROVIDER: "vision" }),
+      ),
+    status(503),
+  );
+  for (const endpoint of [
+    "http://api.deepseek.com",
+    "https://api.deepseek.com.example.com",
+    "https://other.example/v1",
+    "https://api.deepseek.com@other.example",
+    "https://api.deepseek.com:8443",
+    "https://api.deepseek.com/redirect?url=other",
+    "invalid",
+  ])
+    assert.throws(
+      () => requireMiniProcessors("agent", setting({ LLM_BASE_URL: endpoint })),
+      status(503),
+    );
+});
+
 test("WeChat identities are app-scoped; sessions are random, expiring, hashed credentials", async () => {
   const { MiniStore } = await import("../lib/mini-store");
   const store = new MiniStore(":memory:");

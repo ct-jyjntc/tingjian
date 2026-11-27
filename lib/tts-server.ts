@@ -343,7 +343,7 @@ export async function synthesize(data: Speech, signal: AbortSignal) {
           }
           cache.set(key, wav);
           bytes += wav.length;
-          while (bytes > 64 * 1024 * 1024 && cache.size > 1) {
+          while (bytes > 64 * 1024 * 1024 && cache.size > 0) {
             const first = cache.keys().next().value!;
             bytes -= cache.get(first)!.length;
             cache.delete(first);

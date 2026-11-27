@@ -1,21 +1,29 @@
 <view wx:if="{{visible}}" class="privacy-mask">
   <view class="privacy-sheet">
     <view class="eyebrow">你的选择，由你决定</view>
-    <view class="section-title">使用照片与语音前</view>
+    <view class="section-title">请了解信息的使用方式</view>
     <view class="muted"
-      >照片仅用于识别课本文字或核对答案；录音仅用于转写你的提问。选择的内容会发送到服务端及对应
-      AI 服务。</view
+      >学习照片用于识别课本文字或核对手写答案；开启语音控制后，短录音用于识别听写操作指令，相关内容会交给服务器及对应识别服务。你自愿选择的头像、填写的昵称只用于“我的”个人资料展示，保存后同步到账号，不交给这些
+      AI
+      服务。各项信息按你使用的功能处理，可跳过头像昵称或使用手动输入与按钮操作。</view
     >
     <view class="privacy-link" bindtap="openContract"
       >阅读《用户隐私保护指引》</view
     >
+    <checkbox-group bindchange="changeConsent">
+      <label class="consent-choice">
+        <checkbox value="agree" checked="{{accepted}}" color="#247c68" />
+        <text>我已阅读并同意《用户隐私保护指引》</text>
+      </label>
+    </checkbox-group>
     <button
       hover-class="tap-feedback"
       hover-stay-time="80"
       id="privacy-agree"
       class="primary"
-      open-type="agreePrivacyAuthorization"
+      open-type="{{accepted ? 'agreePrivacyAuthorization' : ''}}"
       bindagreeprivacyauthorization="agreePrivacy"
+      disabled="{{!accepted}}"
     >
       同意并继续
     </button>

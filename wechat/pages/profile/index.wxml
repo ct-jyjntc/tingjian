@@ -14,13 +14,18 @@
         wx:if="{{avatar}}"
         class="avatar-photo"
         src="{{avatar}}"
-        mode="aspectFill" /><image
+        mode="aspectFill"
+      /><image
         wx:elif="{{theme === 'kids'}}"
         class="avatar-mascot"
         src="/assets/mascot-kids-happy.png"
-        mode="aspectFit" /><view wx:else class="avatar-wave"
+        mode="aspectFit"
+      /><view wx:else class="avatar-wave"
         ><view></view><view></view><view></view><view></view></view
-      ><text wx:if="{{loggedIn && !avatar}}" class="avatar-edit" aria-hidden="true"
+      ><text
+        wx:if="{{loggedIn && !avatar}}"
+        class="avatar-edit"
+        aria-hidden="true"
         >＋</text
       ></view
     ><view class="grow"
@@ -56,21 +61,9 @@
   <view wx:if="{{!loggedIn}}" class="card login-card">
     <view class="section-title">把练习，留在自己的账号里</view
     ><view class="muted">清单、听写进度和错词可在不同设备间同步。</view>
-    <button
-      hover-class="tap-feedback"
-      hover-stay-time="80"
-      id="login-privacy-agree"
-      class="primary login-button"
-      open-type="agreePrivacyAuthorization"
-      bindagreeprivacyauthorization="login"
-      loading="{{busy}}"
-      disabled="{{busy || loading || !config.configured}}"
-    >
-      {{busy ? '正在登录…' : loading ? '正在连接…' : config.configured ?
-      '微信登录' : offline ? '网络未连接' : '服务暂不可用'}}
-    </button>
     <view class="agreement"
-      >登录即表示你已阅读并同意以下说明；未满 14 周岁请在监护人同意后使用。</view
+      >请先阅读以下说明，再自主选择是否同意。未满 14
+      周岁须与监护人共同阅读，并取得监护人明示同意。</view
     >
     <view class="row privacy-links"
       ><button
@@ -89,6 +82,33 @@
         微信隐私保护指引
       </button></view
     >
+    <checkbox-group bindchange="changeConsent">
+      <label class="consent-choice">
+        <checkbox
+          value="agree"
+          checked="{{privacyAccepted}}"
+          disabled="{{busy}}"
+          color="#247c68"
+        />
+        <text
+          >我已阅读并同意《隐私说明》和《微信隐私保护指引》；未满 14
+          周岁已取得监护人明示同意。</text
+        >
+      </label>
+    </checkbox-group>
+    <button
+      hover-class="tap-feedback"
+      hover-stay-time="80"
+      id="login-privacy-agree"
+      class="primary login-button"
+      open-type="{{privacyAccepted ? 'agreePrivacyAuthorization' : ''}}"
+      bindagreeprivacyauthorization="login"
+      loading="{{busy}}"
+      disabled="{{busy || loading || !config.configured || !privacyAccepted || consentVersion !== config.privacyVersion}}"
+    >
+      {{busy ? '正在登录…' : loading ? '正在连接…' : config.configured ?
+      '微信登录' : offline ? '网络未连接' : '服务暂不可用'}}
+    </button>
   </view>
   <block wx:if="{{loggedIn && !loading}}">
     <block wx:if="{{stats}}">
@@ -147,12 +167,11 @@
         ><view class="section-title">{{copy.quotaTitle}}</view
         ><view class="quota-free">全部免费</view></view
       ><block wx:if="{{theme === 'kids'}}"
-        ><view
-          class="battery"
-          aria-label="还剩 {{remaining}} / {{limit}} 点"
+        ><view class="battery" aria-label="还剩 {{remaining}} / {{limit}} 点"
           ><view style="width: {{quotaPercent}}%"></view></view
         ><view class="energy-row"
-          ><text>还剩 <text class="energy-number">{{remaining}}</text> /
+          ><text
+            >还剩 <text class="energy-number">{{remaining}}</text> /
             {{limit}}</text
           ><text>{{copy.quotaReset}}</text></view
         ></block
@@ -176,7 +195,8 @@
             ><text class="cost-points">{{item.points}} ⚡</text
             ><text>{{item.label}}</text></block
           ><block wx:else
-            >{{item.label}} <text class="cost-points">{{item.points}}</text></block
+            >{{item.label}}
+            <text class="cost-points">{{item.points}}</text></block
           ></view
         ></view
       ><button
@@ -214,7 +234,8 @@
         role="radio"
         aria-checked="{{theme === item.id}}"
         aria-label="{{item.name}}主题：{{item.description}}"
-        ><view class="theme-swatches" aria-hidden="true"
+      >
+        <view class="theme-swatches" aria-hidden="true"
           ><view
             wx:for="{{item.swatches}}"
             wx:for-item="color"
@@ -222,8 +243,8 @@
             style="background: {{color}}"
           ></view></view
         ><view class="theme-name">{{item.name}}</view
-        ><view class="theme-sub">{{item.audience}}</view></button
-      ></view
+        ><view class="theme-sub">{{item.audience}}</view>
+      </button></view
     ></view
   >
   <view class="card menu-card"
@@ -237,7 +258,8 @@
       aria-label="学习记录同步，{{syncing ? '同步中' : pending ? pending + ' 份本机修改等待同步' : '已同步'}}"
     >
       <view class="row"
-        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji sync-tint">🔄</text
+        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji sync-tint"
+          >🔄</text
         ><text>学习记录同步</text></view
       ><text class="menu-status {{pending || syncing ? '' : 'ok'}}"
         >{{syncing ? '同步中…' : pending ? pending + ' 份待同步' : theme ===
@@ -250,7 +272,8 @@
       bindtap="privacy"
     >
       <view class="row"
-        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji privacy-tint">🔒</text
+        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji privacy-tint"
+          >🔒</text
         ><text>{{copy.privacy}}</text></view
       ><text>›</text></button
     ><button
@@ -270,7 +293,8 @@
       open-type="feedback"
     >
       <view class="row"
-        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji chat-tint">💬</text
+        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji chat-tint"
+          >💬</text
         ><text>意见反馈</text></view
       ><text>›</text></button
     ><button
@@ -280,7 +304,8 @@
       bindtap="contact"
     >
       <view class="row"
-        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji mail-tint">✉️</text
+        ><text wx:if="{{theme === 'kids'}}" class="menu-emoji mail-tint"
+          >✉️</text
         ><text>联系运营者</text></view
       ><text>›</text>
     </button></view
@@ -326,7 +351,9 @@
 <view wx:if="{{profileSheet}}" class="sheet-mask" bindtap="skipProfile">
   <view class="sheet theme-{{theme}}" catchtap="noop">
     <view class="section-title">设置头像和昵称</view>
-    <view class="muted small">用你的微信头像和昵称，只显示在这里，可随时修改。</view>
+    <view class="muted small"
+      >自愿选择头像、填写昵称，用于在“我的”个人中心展示，方便识别自己的学习账号。可跳过，不影响登录和听写；点击保存后同步到账号，可随时修改或清空。</view
+    >
     <button
       class="avatar-picker"
       open-type="chooseAvatar"
@@ -340,6 +367,9 @@
         src="{{draftAvatar}}"
         mode="aspectFill"
       /><text wx:else class="avatar-picker-hint">点这里选头像</text>
+    </button>
+    <button wx:if="{{draftAvatar}}" class="plain mini" bindtap="removeAvatar">
+      移除头像（保存后生效）
     </button>
     <label class="nickname-field"
       ><text>昵称</text
@@ -356,7 +386,7 @@
       hover-class="tap-feedback"
       bindtap="saveProfile"
       loading="{{profileSaving}}"
-      disabled="{{profileSaving || (!draftNickname && !draftAvatar)}}"
+      disabled="{{profileSaving}}"
     >
       保存
     </button>

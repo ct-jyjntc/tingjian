@@ -254,7 +254,8 @@ test("runtime settings pause AI, block sign-ups, set costs and the notice", asyn
   });
   assert.equal(stale.status, 409);
 
-  const existing = store.login("wx-admin", "old-user", "v1");
+  const { privacyVersion } = await import("../lib/mini-auth");
+  const existing = store.login("wx-admin", "old-user", privacyVersion());
   const { GET, POST } = await import("../app/api/mini/[action]/route");
   const mini = (action: string, body?: unknown) =>
     (body === undefined ? GET : POST)(
@@ -273,9 +274,9 @@ test("runtime settings pause AI, block sign-ups, set costs and the notice", asyn
   assert.equal(boot.costs.tts, 0);
   assert.equal(boot.quota.limit, 50);
   const job = await mini("jobs", {
-    action: "explain",
+    action: "asr",
     requestId: "paused-1",
-    payload: { text: "apple" },
+    payload: { audio: "AAAA", mime: "audio/wav" },
   });
   assert.equal(job.status, 503);
   assert.equal((await job.json()).error, "维护到十点");
@@ -302,12 +303,13 @@ test("finished jobs are logged with cost and refund, without content", async () 
     if (action === "explain") return Response.json({ ok: true });
     throw new ServiceError(502, "上游 LLM_BASE_URL 返回 500");
   });
+  const logUser = store.login("wx-admin", "log-user", "v1").user.id;
   for (const [action, requestId] of [
     ["explain", "log-ok"],
     ["grade", "log-bad"],
   ] as const) {
     const job = jobs.create(
-      "log-user",
+      logUser,
       requestId,
       action,
       { text: "secret homework text" },
@@ -319,7 +321,7 @@ test("finished jobs are logged with cost and refund, without content", async () 
   }
   const cookie = await signIn();
   const log = await (
-    await call("jobs", { cookie, query: "?user=log-user" })
+    await call("jobs", { cookie, query: `?user=${logUser}` })
   ).json();
   const byAction = Object.fromEntries(
     log.jobs.map((job: { action: string }) => [job.action, job]),

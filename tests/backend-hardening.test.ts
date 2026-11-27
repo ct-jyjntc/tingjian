@@ -226,7 +226,12 @@ test("job payloads are validated and size-limited before credits are reserved", 
   const { POST } = await import("../app/api/mini/[action]/route");
   const { miniStore } = await import("../lib/mini-store");
   const store = miniStore();
-  const { token, user } = store.login("wx-test", "payload-user", "v1");
+  const { privacyVersion } = await import("../lib/mini-auth");
+  const { token, user } = store.login(
+    "wx-test",
+    "payload-user",
+    privacyVersion(),
+  );
   const submit = (payload: unknown, action = "explain") =>
     POST(
       new NextRequest("http://localhost/api/mini/jobs", {

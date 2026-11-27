@@ -131,6 +131,16 @@
   margin-top: 20rpx;
   line-height: 1.7;
 }
+.consent-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+  font-size: 25rpx;
+  line-height: 1.65;
+}
+.consent-choice checkbox {
+  flex-shrink: 0;
+}
 .privacy-links {
   flex-wrap: wrap;
   margin: 8rpx 0 20rpx;

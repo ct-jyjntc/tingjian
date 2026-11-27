@@ -1,6 +1,6 @@
 // 微信同声传译插件的免费朗读：每次最多 50 字，每个小程序每分钟 100 次、每天 2 万次。
 // 失败、超额或文字过长时返回 null，由调用方改用服务器朗读。
-import { cachedBootstrap } from "./api";
+import { cachedBootstrap, onAuthCleared } from "./api";
 
 type Plugin = {
   textToSpeech(options: {
@@ -20,6 +20,12 @@ const MAX_LENGTH = 50;
 const cache = new Map<string, { url: string; expires: number }>();
 let pausedUntil = 0;
 let plugin: Plugin | null | undefined;
+let generation = 0;
+onAuthCleared(() => {
+  generation++;
+  cache.clear();
+  pausedUntil = 0;
+});
 
 function loadPlugin() {
   if (plugin !== undefined) return plugin;
@@ -56,10 +62,13 @@ export function wechatSpeechUrl(
   if (!wechatSpeechAllowed(content)) return Promise.resolve(null);
   const lang = speechLanguage(content, language);
   const key = `${lang}:${content}`;
+  for (const [id, entry] of cache)
+    if (entry.expires <= Date.now()) cache.delete(id);
   const cached = cache.get(key);
   if (cached && cached.expires > Date.now()) return Promise.resolve(cached.url);
   const api = loadPlugin();
   if (!api) return Promise.resolve(null);
+  const ownerGeneration = generation;
   return new Promise((resolve) => {
     let settled = false;
     const done = (url: string | null) => {
@@ -76,8 +85,10 @@ export function wechatSpeechUrl(
         tts: true,
         content,
         success(result) {
+          if (settled) return;
+          if (ownerGeneration !== generation) return done(null);
           if (result.retcode === 0 && result.filename) {
-            if (cache.size > 300) cache.delete(cache.keys().next().value!);
+            if (cache.size >= 300) cache.delete(cache.keys().next().value!);
             cache.set(key, {
               url: result.filename,
               expires: Math.min(
@@ -92,6 +103,7 @@ export function wechatSpeechUrl(
           }
         },
         fail(result) {
+          if (settled || ownerGeneration !== generation) return done(null);
           pauseOnQuota(result?.retcode);
           done(null);
         },

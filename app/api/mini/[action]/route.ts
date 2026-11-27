@@ -9,7 +9,11 @@ import {
   publicMiniConfig,
   userDailyLimit,
 } from "@/lib/mini-auth";
-import { miniActionInputs } from "@/lib/ai-actions-server";
+import {
+  miniPayload,
+  requireCurrentPrivacy,
+  requireMiniProcessors,
+} from "@/lib/mini-privacy";
 import { miniJobs } from "@/lib/mini-jobs";
 import {
   actionCosts,
@@ -110,6 +114,7 @@ async function authenticated(
   }
   const authorization = req.headers.get("authorization");
   const user = store.authenticate(authorization);
+  requireCurrentPrivacy(user.privacy_version, privacyVersion(), action);
   store.rateLimit(`requests:${user.id}`, 240);
   if (req.method === "GET" && action === "bootstrap")
     return withAISettings(() => {
@@ -198,13 +203,14 @@ async function authenticated(
       )
         throw new ServiceError(413, "内容超过大小限制");
       // Reject malformed input before any credits are reserved.
-      miniActionInputs[data.action].parse(data.payload);
+      const payload = miniPayload(data.action, data.payload);
       const settings = runtimeSettings();
       if (settings.jobsPaused)
         throw new ServiceError(
           503,
           settings.pauseMessage || "AI 功能维护中，请稍后再试",
         );
+      withAISettings(() => requireMiniProcessors(data.action));
       const limits = dailyLimits(settings),
         cost = actionCosts(settings)[data.action as MiniAction];
       let day = "";
@@ -212,7 +218,7 @@ async function authenticated(
         user.id,
         data.requestId,
         data.action,
-        data.payload,
+        payload,
         () => {
           day = store.consume(
             user.identity,

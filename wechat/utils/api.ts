@@ -26,6 +26,10 @@ export type Bootstrap = {
 };
 const authKey = "tingjian:auth:v1";
 let bootstrapValue: Bootstrap | undefined;
+const authCleared = new Set<() => void>();
+export function onAuthCleared(handler: () => void) {
+  authCleared.add(handler);
+}
 export class APIError extends Error {
   constructor(
     message: string,
@@ -36,16 +40,21 @@ export class APIError extends Error {
 }
 export function auth(): Auth | null {
   const value = wx.getStorageSync(authKey) as Auth | undefined;
-  return value?.user?.id && value.expiresAt > Date.now() && value.token
-    ? value
-    : null;
+  if (value?.user?.id && value.expiresAt > Date.now() && value.token)
+    return value;
+  if (value) clearAuth();
+  return null;
 }
 export function signedIn() {
   return Boolean(auth());
 }
 export function clearAuth() {
+  // Include caches left by older versions after an expired session.
+  for (const key of wx.getStorageInfoSync().keys)
+    if (key.startsWith("tingjian:user:")) wx.removeStorageSync(key);
   wx.removeStorageSync(authKey);
   bootstrapValue = undefined;
+  for (const handler of authCleared) handler();
 }
 let sessionExpired: (() => void) | null = null;
 /** ui.ts registers how to send the user to login when the server rejects a token. */
@@ -70,8 +79,10 @@ export function request<T>(
     return Promise.reject(new APIError("服务尚未开放，请联系运营者"));
   options.scope?.check();
   const identity = auth();
-  if (!options.public && !identity)
+  if (!options.public && !identity) {
+    clearAuth();
     return Promise.reject(new APIError("请先微信登录", 401));
+  }
   return new Promise<T>((resolve, reject) => {
     let remove = () => {};
     const task = wx.request({
@@ -149,8 +160,7 @@ export async function login(version: string) {
     data: { code, privacyVersion: version },
   });
   const previous = wx.getStorageSync(authKey) as Auth | undefined;
-  if (previous?.user?.id && previous.user.id !== result.user.id)
-    clearUserCache(previous.user.id);
+  if (previous?.user?.id !== result.user.id) clearAuth();
   wx.setStorageSync(authKey, result);
   bootstrapValue = undefined;
   return result;
@@ -168,6 +178,8 @@ export async function logout(removeAccount = false) {
   const identity = auth();
   if (!identity) {
     clearAuth();
+    if (removeAccount)
+      throw new APIError("登录已过期，请重新登录后注销账号", 401);
     return;
   }
   await request(removeAccount ? "account-delete" : "logout", {

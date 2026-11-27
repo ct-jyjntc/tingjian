@@ -1,6 +1,6 @@
 type Resolve = (result: { event: string; buttonId?: string }) => void;
 Component({
-  data: { visible: false },
+  data: { visible: false, accepted: false },
   options: { styleIsolation: "apply-shared" },
   lifetimes: {
     attached() {
@@ -17,7 +17,8 @@ Component({
         // the official API and examples specify a resolve function.
         const resolve = callback as unknown as Resolve;
         this.pending.add(resolve);
-        this.setData({ visible: true });
+        if (!this.data.visible)
+          this.setData({ visible: true, accepted: false });
         resolve({ event: "exposureAuthorization" });
       });
     },
@@ -26,16 +27,20 @@ Component({
     },
   },
   methods: {
+    changeConsent(event: WechatMiniprogram.CheckboxGroupChange) {
+      this.setData({ accepted: event.detail.value.includes("agree") });
+    },
     agreePrivacy() {
+      if (!this.data.accepted) return;
       for (const resolve of this.pending)
         resolve({ event: "agree", buttonId: "privacy-agree" });
       this.pending.clear();
-      this.setData({ visible: false });
+      this.setData({ visible: false, accepted: false });
     },
     rejectPrivacy() {
       for (const resolve of this.pending || []) resolve({ event: "disagree" });
       this.pending?.clear();
-      this.setData({ visible: false });
+      this.setData({ visible: false, accepted: false });
     },
     openContract() {
       wx.openPrivacyContract({
@@ -44,9 +49,14 @@ Component({
     },
   },
 } as WechatMiniprogram.Component.Options<
-  { visible: boolean },
+  { visible: boolean; accepted: boolean },
   {},
-  { agreePrivacy(): void; rejectPrivacy(): void; openContract(): void },
+  {
+    changeConsent(event: WechatMiniprogram.CheckboxGroupChange): void;
+    agreePrivacy(): void;
+    rejectPrivacy(): void;
+    openContract(): void;
+  },
   [],
   { pending: Set<Resolve> }
 >);

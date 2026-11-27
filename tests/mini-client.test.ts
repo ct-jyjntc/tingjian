@@ -44,6 +44,7 @@ function checkLegacyRegexSyntax(code: string, file: string) {
 function runtime({ legacyRegExp = false }: RuntimeOptions = {}) {
   const storage = new Map<string, any>(),
     pages: any[] = [],
+    components: any[] = [],
     callbacks: Record<string, Callback> = {},
     registrations: Record<string, number> = {},
     recordings: any[] = [],
@@ -141,7 +142,9 @@ function runtime({ legacyRegExp = false }: RuntimeOptions = {}) {
       }
       pages.push(page);
     },
-    Component() {},
+    Component(component: any) {
+      components.push(component);
+    },
   });
   if (legacyRegExp)
     vm.runInContext(
@@ -220,6 +223,20 @@ function runtime({ legacyRegExp = false }: RuntimeOptions = {}) {
     wx,
     load,
     page,
+    component(name: string) {
+      load(`components/${name}/index`);
+      const definition = components[components.length - 1];
+      const instance = {
+        ...definition,
+        ...definition.methods,
+        data: copy(definition.data),
+        setData(patch: any) {
+          Object.assign(this.data, copy(patch));
+        },
+      };
+      definition.lifetimes.attached.call(instance);
+      return instance;
+    },
     signIn,
     callbacks,
     registrations,
@@ -232,6 +249,176 @@ function runtime({ legacyRegExp = false }: RuntimeOptions = {}) {
     },
   };
 }
+
+test("login never requests a WeChat code before an explicit unchecked-by-default choice", async () => {
+  const app = runtime(),
+    page = app.page("profile");
+  let loginCalls = 0;
+  app.wx.login = (options: any) => {
+    loginCalls++;
+    options.fail();
+  };
+  page.setData({
+    loading: false,
+    config: { configured: true, privacyVersion: "2026-10-14" },
+  });
+  assert.equal(page.data.privacyAccepted, false);
+  await page.login();
+  assert.equal(loginCalls, 0);
+  page.changeConsent({ detail: { value: ["agree"] } });
+  page.changeConsent({ detail: { value: [] } });
+  await page.login();
+  assert.equal(loginCalls, 0);
+  page.changeConsent({ detail: { value: ["agree"] } });
+  await page.login();
+  assert.equal(loginCalls, 1);
+  assert.equal(page.data.privacyAccepted, false);
+});
+
+test("a changed privacy version or re-entering login requires a fresh choice", async () => {
+  const app = runtime(),
+    page = app.page("profile");
+  let loginCalls = 0;
+  app.wx.login = () => {
+    loginCalls++;
+  };
+  page.setData({
+    loading: false,
+    config: { configured: true, privacyVersion: "old" },
+  });
+  page.changeConsent({ detail: { value: ["agree"] } });
+  page.setData({ config: { configured: true, privacyVersion: "new" } });
+  await page.login();
+  assert.equal(loginCalls, 0);
+  assert.equal(page.data.privacyAccepted, false);
+  page.changeConsent({ detail: { value: ["agree"] } });
+  page.applyCopy = () => {};
+  page.refresh = async () => {};
+  page.onShow();
+  await page.login();
+  assert.equal(loginCalls, 0);
+});
+
+test("privacy authorization only resolves agree after an explicit choice and resets on rejection", () => {
+  const app = runtime(),
+    gate = app.component("privacy-gate");
+  let requestAuthorization: any;
+  app.wx.onNeedPrivacyAuthorization = (callback: any) => {
+    requestAuthorization = callback;
+  };
+  gate.pageLifetimes.show.call(gate);
+  const events: string[] = [];
+  requestAuthorization((result: any) => events.push(result.event));
+  gate.agreePrivacy();
+  assert.deepEqual(events, ["exposureAuthorization"]);
+  gate.changeConsent({ detail: { value: ["agree"] } });
+  gate.rejectPrivacy();
+  assert.deepEqual(events, ["exposureAuthorization", "disagree"]);
+  assert.equal(gate.data.accepted, false);
+  requestAuthorization((result: any) => events.push(result.event));
+  gate.agreePrivacy();
+  assert.equal(events.includes("agree"), false);
+  gate.changeConsent({ detail: { value: ["agree"] } });
+  gate.agreePrivacy();
+  assert.equal(events.at(-1), "agree");
+  assert.equal(gate.data.accepted, false);
+});
+
+test("expired local logout clears caches but never claims cloud account deletion", async () => {
+  const app = runtime();
+  app.signIn();
+  app.storage.get("tingjian:auth:v1").expiresAt = 1;
+  app.storage.set("tingjian:user:alice:profile", { value: "private" });
+  await assert.rejects(app.load("utils/api").logout(true), /重新登录后注销/);
+  assert.equal(app.storage.has("tingjian:user:alice:profile"), false);
+});
+
+test("profile sync or local-storage failure keeps editor open without a saved toast", async () => {
+  const app = runtime();
+  app.signIn();
+  const page = app.page("profile");
+  const toasts: string[] = [];
+  app.wx.showToast = (options: any) => toasts.push(options.title);
+  page.setData({ profileSheet: true, draftNickname: "name", draftAvatar: "" });
+  app.requests((options) => {
+    options.fail();
+    options.complete?.();
+  });
+  await page.saveProfile();
+  assert.equal(page.data.profileSheet, true);
+  assert.equal(page.data.profileSaving, false);
+  assert.equal(toasts.includes("已保存"), false);
+  app.wx.setStorageSync = () => {
+    throw Error("full");
+  };
+  await page.saveProfile();
+  assert.equal(page.data.profileSheet, true);
+  assert.equal(toasts.includes("已保存"), false);
+});
+
+test("clearing profile fields syncs empty values and removes personal display", async () => {
+  const app = runtime();
+  app.signIn();
+  const page = app.page("profile");
+  page.setData({
+    profileSheet: true,
+    draftNickname: "",
+    draftAvatar: "data:image/png;base64,AAAA",
+    avatar: "old",
+  });
+  page.removeAvatar();
+  app.requests((options) => {
+    assert.equal(options.data.key, "profile");
+    assert.deepEqual(copy(options.data.value), { nickname: "", avatar: "" });
+    options.success({
+      statusCode: 200,
+      data: {
+        key: "profile",
+        value: options.data.value,
+        revision: 1,
+        updatedAt: 1,
+      },
+    });
+    options.complete?.();
+  });
+  await page.saveProfile();
+  assert.equal(page.data.avatar, "");
+  assert.equal(page.data.profileSheet, false);
+});
+
+test("a plugin response arriving after logout cannot restore or reuse private text cache", async () => {
+  const app = runtime();
+  app.signIn();
+  const calls: any[] = [];
+  app.context.requirePlugin = () => ({
+    textToSpeech: (options: any) => calls.push(options),
+  });
+  app.requests((options) => {
+    options.success({ statusCode: 200, data: { speech: { wechat: true } } });
+    options.complete?.();
+  });
+  const api = app.load("utils/api"),
+    speech = app.load("utils/speech");
+  await api.bootstrap();
+  const pending = speech.wechatSpeechUrl("private", "English");
+  api.clearAuth();
+  calls[0].success({
+    retcode: 0,
+    filename: "https://example.test/old.mp3",
+    expired_time: Date.now() / 1000 + 10000,
+  });
+  assert.equal(await pending, null);
+  app.signIn("bob");
+  await api.bootstrap();
+  const next = speech.wechatSpeechUrl("private", "English");
+  assert.equal(calls.length, 2);
+  calls[1].success({
+    retcode: 0,
+    filename: "https://example.test/new.mp3",
+    expired_time: Date.now() / 1000 + 10000,
+  });
+  assert.equal(await next, "https://example.test/new.mp3");
+});
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 test("first WeChat login handles the empty string returned for missing storage", async () => {
@@ -1776,6 +1963,12 @@ test("a record deleted while its upload is in flight stays deleted", async () =>
 test("an expired session sends the user to login once and returns to the page", async () => {
   const app = runtime();
   app.signIn();
+  app.storage.set("tingjian:user:alice:profile", {
+    value: { nickname: "private" },
+  });
+  app.storage.set("tingjian:user:old:session", {
+    value: "old private content",
+  });
   const api = app.load("utils/api"),
     ui = app.load("utils/ui");
   const global = ui.openPage.constructor("return this")();
@@ -1795,6 +1988,10 @@ test("an expired session sends the user to login once and returns to the page", 
     api.request("data?key=wrong"),
   ]);
   assert.equal(api.signedIn(), false);
+  assert.equal(
+    [...app.storage.keys()].some((key) => key.startsWith("tingjian:user:")),
+    false,
+  );
   app.signIn();
   ui.continueAfterLogin();
   assert.deepEqual(destinations, [

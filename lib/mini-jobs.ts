@@ -5,6 +5,7 @@ import { acquireAISlot } from "./api-http";
 import { ServiceError } from "./server";
 import { runAIAction } from "./ai-actions-server";
 import { withAISettings } from "./ai-settings-server";
+import { miniPayload, requireMiniProcessors } from "./mini-privacy";
 
 import type { JobRecord } from "./mini-store";
 import { defaultCosts, type MiniAction } from "./runtime-settings";
@@ -56,7 +57,12 @@ export class MiniJobs {
   private entries = new Map<string, Job>();
   constructor(
     private execute: Execute = (action, payload, signal) =>
-      withAISettings(() => runAIAction(action, payload, signal)),
+      withAISettings(() => {
+        // Recheck in the exact settings snapshot used for execution: an admin
+        // can change providers after submission but before this job starts.
+        requireMiniProcessors(action);
+        return runAIAction(action, miniPayload(action, payload), signal);
+      }),
   ) {}
   create(
     userId: string,
